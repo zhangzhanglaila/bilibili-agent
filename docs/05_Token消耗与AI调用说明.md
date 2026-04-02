@@ -31,13 +31,10 @@
 - `/api/module-create` 调 `LLMWorkspaceAgent`
 - `/api/module-analyze` 调 `LLMWorkspaceAgent`
 - `/api/chat` 可用
-- Agent 在执行过程中，可能继续调用：
-  - `retrieval`
-  - `creator_briefing`
-  - `video_briefing`
-  - `hot_board_snapshot`
-  - `web_search`
-  - `code_interpreter`
+- 但三条链路的工具集合并不相同：
+  - `module-create`：`retrieval`、`creator_briefing`、`web_search`、`code_interpreter`
+  - `module-analyze`：`retrieval`、`hot_board_snapshot`、`web_search`、`code_interpreter`
+  - `chat`：`retrieval`、`creator_briefing`、`video_briefing`、`hot_board_snapshot`、`web_search`、`code_interpreter`
 
 结果：
 
@@ -51,6 +48,8 @@
 - `/api/knowledge/sample`
 - `/api/knowledge/search`
 - `/api/knowledge/upload`
+- `/api/knowledge/update/start`
+- `/api/knowledge/update/<job_id>`
 - `/api/knowledge/update`
 - `/api/resolve-bili-link`
 
@@ -163,5 +162,7 @@ GET /api/runtime-info
 本说明已按现有实现更新：
 
 - 知识库功能明确归类为“不走 LLM”
+- 页面当前热门样本同步链路已按 `start + 轮询 job` 更新
 - Web 运行模式与 CLI / 兼容接口分开说明
+- 不再把三条 Agent 链路的工具能力混写成一套固定配置
 - 不再把所有接口都笼统写成“有 Key 就一定消耗 token”
