@@ -5,10 +5,10 @@ import argparse
 from pathlib import Path
 from typing import Any, Dict, List
 
-from graph import BilibiliAgentGraph
-from knowledge_sync import ingest_uploaded_file, update_chroma_knowledge_base
-from models import to_plain_data
-from observability import configure_langsmith, flush_traces
+from core.graph import BilibiliAgentGraph
+from core.knowledge_sync import ingest_uploaded_file, update_chroma_knowledge_base
+from core.models import to_plain_data
+from core.observability import configure_langsmith, flush_traces
 
 
 LANGSMITH_RUNTIME = configure_langsmith("cli")

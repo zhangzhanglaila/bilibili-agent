@@ -7,15 +7,15 @@
 效果展示：
 ---
 
-![398db474-c741-46e8-8ffb-999ac2b3daf6](README.assets/398db474-c741-46e8-8ffb-999ac2b3daf6.png)
+![398db474-c741-46e8-8ffb-999ac2b3daf6](docs/assets/readme/398db474-c741-46e8-8ffb-999ac2b3daf6.png)
 
-![5a0ebba2-3edc-493d-bdc0-77abcdd25ba5](README.assets/5a0ebba2-3edc-493d-bdc0-77abcdd25ba5.png)
+![5a0ebba2-3edc-493d-bdc0-77abcdd25ba5](docs/assets/readme/5a0ebba2-3edc-493d-bdc0-77abcdd25ba5.png)
 
-![d02eaa77-2eb1-41bd-995d-1b639c074d8b](README.assets/d02eaa77-2eb1-41bd-995d-1b639c074d8b.png)
+![d02eaa77-2eb1-41bd-995d-1b639c074d8b](docs/assets/readme/d02eaa77-2eb1-41bd-995d-1b639c074d8b.png)
 
-![a6f25218-2dfb-489f-8d13-3f5b55be2b2c](README.assets/a6f25218-2dfb-489f-8d13-3f5b55be2b2c.png)
+![a6f25218-2dfb-489f-8d13-3f5b55be2b2c](docs/assets/readme/a6f25218-2dfb-489f-8d13-3f5b55be2b2c.png)
 
-![dd42637a-1ae6-4b25-998f-2c4afd6ce979](README.assets/dd42637a-1ae6-4b25-998f-2c4afd6ce979.png)
+![dd42637a-1ae6-4b25-998f-2c4afd6ce979](docs/assets/readme/dd42637a-1ae6-4b25-998f-2c4afd6ce979.png)
 
 1. 模块一：**已经发布了视频，想分析和优化**
    - 输入 B 站视频链接
@@ -79,7 +79,7 @@ cp .env.example .env
 ```
 
 ```env
-# edit D:\agent\.env
+# edit .env in project root
 LLM_PROVIDER=codex
 LLM_API_KEY=replace-with-your-key
 OPENAI_API_KEY=replace-with-your-key
@@ -113,7 +113,7 @@ LANGSMITH_PROJECT=bilibili-hot-rag
 
 ### 下次更换 Key / 模型
 
-只需要改 [`.env`](D:\agent\.env) 里这几项：
+只需要改 [`.env`](.env) 里这几项：
 
 - `LLM_PROVIDER`
 - `LLM_API_KEY`
@@ -139,7 +139,7 @@ LANGSMITH_PROJECT=bilibili-hot-rag
 
 当前项目已经接入 LangSmith，但默认关闭。
 
-启用时只需要在 [`.env`](D:\agent\.env) 打开这几项：
+启用时只需要在 [`.env`](.env) 打开这几项：
 
 - `LANGCHAIN_TRACING_V2=true`
 - `LANGSMITH_TRACING=true`
@@ -248,33 +248,62 @@ python main.py pipeline --bv BV1xx411c7mD --partition knowledge --style 干货 -
 ## 项目结构
 
 ```text
-D:\agent
-├─ agents/
+BiliAgent/
+├─ main.py                      CLI 入口
+├─ requirements.txt             Python 依赖
+├─ .env.example                 环境变量模板（复制为 .env 后填写）
+├─ core/                        核心业务与基础设施
+│  ├─ config.py                 环境配置（路径统一相对项目根目录解析）
+│  ├─ graph.py                  LangGraph 编排
+│  ├─ knowledge_base.py         知识库后端（Chroma / JSON fallback）
+│  ├─ knowledge_sync.py         文件入库与热门样本同步
+│  ├─ llm_client.py             LLM 调用封装
+│  ├─ observability.py          LangSmith 追踪与本地导出
+│  ├─ models.py                 dataclass 数据模型
+│  ├─ schemas.py                Pydantic 校验模型
+│  ├─ db.py                     SQLite 存储
+│  ├─ bm25.py                   稀疏检索 BM25
+│  ├─ reranker.py               检索重排
+│  ├─ metrics.py                性能指标
+│  ├─ cache.py                  缓存
+│  └─ router.py                 三层路由策略
+├─ agents/                      业务 Agent
 │  ├─ topic_agent.py
 │  ├─ copywriting_agent.py
 │  ├─ operation_agent.py
 │  ├─ optimization_agent.py
 │  └─ llm_workspace_agent.py
-├─ web/
-│  ├─ app.py
-│  ├─ templates/
-│  │  └─ index.html
-│  └─ static/
-│     ├─ style.css
-│     └─ app.js
-├─ docs/
-├─ config.py
-├─ db.py
-├─ graph.py
-├─ llm_client.py
-├─ main.py
-├─ models.py
-└─ requirements.txt
+├─ chains/                      路由链
+├─ tools/                       工具层（search_tool / code_interpreter）
+├─ memory/                      长期记忆
+├─ security/                    输入安全（prompt_guard）
+├─ evaluation/                  评估框架（eval_runner + golden_cases）
+├─ web/                         Flask Web 服务
+│  ├─ app.py                    入口
+│  ├─ app_factory.py            应用工厂
+│  ├─ core/shared.py            共享状态与工具函数
+│  ├─ routes/                   页面与 API 路由
+│  ├─ services/                 内容 / LLM / 参考视频 / 会话记忆服务
+│  ├─ templates/                index.html / dashboard.html
+│  └─ static/                   app.js / style.css
+├─ models/                      本地 embedding 模型（bge-small-zh-v1.5）
+├─ data/                        运行期数据
+│  ├─ vector_db/                知识库向量数据 + chat_sessions
+│  ├─ model_cache/              embedding 缓存
+│  ├─ traces/                   LangSmith 本地导出记录
+│  └─ bilibili_agents.db        SQLite 数据
+├─ docs/                        项目文档
+│  ├─ 01~09_*.md                说明 / 部署 / 学习 / 排查 / 阅读指南
+│  └─ assets/                   README 截图与效果展示
+├─ scripts/
+│  ├─ load_test.py              压测脚本
+│  └─ legacy/                   历史一次性脚本（仅追溯）
+└─ tests/                       单元测试与集成测试
 ```
 
 ## 说明
 
-- 默认使用 SQLite，本地会生成 `bilibili_agents.db`
+- 默认使用 SQLite，本地会生成 `data/bilibili_agents.db`
 - 评论互动类动作默认 `dry-run`
 - 公开数据接口失败时，会自动尝试其他解析方式
 - Web 页面保留两个业务模块，并新增聊天面板
@@ -285,6 +314,5 @@ D:\agent
 
 如果你后面还要继续调 `module-analyze` 的输出结构或耗时，先看：
 
-- [docs/02_完整部署文档.md](D:\agent\docs\02_完整部署文档.md)
 - [docs/02_完整部署文档.md](docs/02_完整部署文档.md)
   其中 `9. module-analyze 结构扩展与性能优化记录` 记录了这次排查到的问题和处理方式。

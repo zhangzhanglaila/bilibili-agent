@@ -6,8 +6,8 @@ import threading
 import time
 
 from web.services.reference import *
-import metrics as _perf
-import cache as _cache
+import core.metrics as _perf
+import core.cache as _cache
 from web.services.session_memory import (
     build_cache_identity,
     ensure_session_id,
@@ -58,6 +58,7 @@ def build_workspace_chat_system_prompt() -> str:
     )
 
 # 判断用户消息是否需要走 Agent + 工具调用路径。
+# 与 core.router 共用同一套关键词与边界匹配规则，避免两处规则漂移。
 CHAT_AGENT_TRIGGER_KEYWORDS = (
     "分析视频", "http", "bilibili.com", "BV", "av", "热点", "趋势", "排行榜",
     "对标", "选题", "文案", "搜索", "检索", "知识库", "帮我查", "帮我找",
@@ -66,10 +67,12 @@ CHAT_AGENT_TRIGGER_KEYWORDS = (
 
 
 def should_use_chat_agent(message: str) -> bool:
+    from core.router import _contains_agent_trigger
+
     clean = (message or "").strip()
     if not clean:
         return False
-    return any(keyword in clean for keyword in CHAT_AGENT_TRIGGER_KEYWORDS)
+    return _contains_agent_trigger(clean)
 
 
 # 直接 LLM 对话（跳过 ReAct 循环），用于不涉及工具调用的简单问答。

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from web.core.shared import *
-from observability import export_recent_traces_to_file, flush_traces
+from core.observability import export_recent_traces_to_file, flush_traces
 
 
 # 判断是否已保存有效的运行时 LLM 配置（API Key 非空）。
@@ -627,6 +627,8 @@ def collapse_knowledge_matches(matches: list[dict]) -> list[dict]:
     groups: dict[str, dict] = {}
     for index, item in enumerate(matches or []):
         metadata = dict((item or {}).get("metadata") or {})
+        # 检索结果的 id 是文档级 document_id（同一文档的多个分块共享同一 id），
+        # 这里按文档分组折叠，保留最相关分块的 score 与最先出现的分块正文。
         key = str((item or {}).get("id") or metadata.get("document_id") or f"knowledge_doc_{index}")
         candidate = {
             **dict(item or {}),

@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 import requests
 
-from config import CONFIG
+from core.config import CONFIG
 
 # 尝试导入SerpAPI的GoogleSearch类
 # 如果导入失败，GoogleSearch将被设为None

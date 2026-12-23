@@ -13,8 +13,8 @@ from urllib.parse import urlencode
 from bilibili_api import hot, sync, user, video_zone
 import requests
 
-from config import CONFIG
-from models import TopicIdea, VideoMetrics
+from core.config import CONFIG
+from core.models import TopicIdea, VideoMetrics
 
 PUBLIC_BILIBILI_HEADERS = {
     "User-Agent": (
@@ -243,27 +243,50 @@ class TopicAgent:
         )
 
     # 从标题里提取一组简化后的关键词。
+    # 说明：旧实现只按空格/标点切分，中文标题通常没有空格，整句会被当成一个“关键词”，
+    # 导致后续相关视频匹配与题材竞争度分桶几乎失效。这里改为 jieba 分词（不可用时退回正则），
+    # 并过滤停用词与单字。
     def _extract_keywords(self, title: str) -> List[str]:
-        clean = re.sub(r"[^\w\u4e00-\u9fff]", " ", title.lower())
-        words = [word for word in clean.split() if len(word) >= 2]
+        raw = str(title or "").strip()
+        if not raw:
+            return []
+        try:
+            from core.bm25 import _tokenize as _bm25_tokenize
+            tokens = _bm25_tokenize(raw)
+        except Exception:
+            clean = re.sub(r"[^A-Za-z0-9\u4e00-\u9fff]+", " ", raw.lower())
+            tokens = [word for word in clean.split() if len(word) >= 2]
         unique_words: List[str] = []
-        for word in words:
-            if word not in unique_words:
-                unique_words.append(word)
+        seen: set[str] = set()
+        for word in tokens:
+            if word in seen:
+                continue
+            seen.add(word)
+            unique_words.append(word)
         return unique_words[:6]
 
-    # 按关键词粗略估算每类题材的竞争强度。
+    # 按关键词估算每类题材的相对竞争强度。
+    # 说明：旧实现用 len(group)/total_view，数值极小且量纲不固定；现改为“文档份额 / 流量份额”，
+    # 表示该题材的视频供给相对于它拿到的流量是偏多（>1，竞争激烈）还是偏少（<1，蓝海），
+    # 与样本规模无关，跨分区可比较。
     def _competition_scores(self, videos: List[VideoMetrics]) -> None:
+        if not videos:
+            return
         bucket: Dict[str, List[VideoMetrics]] = defaultdict(list)
         for video in videos:
             tags = self._extract_keywords(video.title)
             key = tags[0] if tags else "通用"
             bucket[key].append(video)
+        total_docs = max(len(videos), 1)
+        total_views = sum(max(video.view, 0) for video in videos) or 1
         for group in bucket.values():
-            total_view = sum(video.view for video in group) or 1
-            competition = len(group) / total_view
+            group_view = sum(max(video.view, 0) for video in group)
+            doc_share = len(group) / total_docs
+            view_share = group_view / total_views if group_view > 0 else 0.0
+            # 流量份额为 0 时视为极度拥挤，竞争度给一个较大的有限值。
+            competition = doc_share / view_share if view_share > 0 else 10.0
             for video in group:
-                video.competition_score = competition
+                video.competition_score = round(float(competition), 6)
 
     # 根据标题关键词猜测这条视频更像哪种创作风格。
     def _pick_video_type(self, title: str) -> str:
@@ -426,11 +449,17 @@ class TopicAgent:
         return data if isinstance(data, dict) else None
 
     # 综合流量、互动和竞争度给视频打一个排序分数。
+    # 说明：返回 0~100 的归一化分数（TopicIdeaSchema 约束 0~100，前端/评估按百分制展示），
+    # 各项先按经验上限截断到 [0,1] 再加权，避免单个指标量纲过大压制其他维度。
     def _score_video(self, video: VideoMetrics) -> float:
-        traffic = math.log10(max(video.view, 1))
-        interaction = video.like_rate * 100 + video.completion_rate * 10
-        competition_penalty = 1 / max(video.competition_score * 100000 + 1, 1)
-        return traffic + interaction + competition_penalty
+        traffic = min(1.0, max(0.0, (math.log10(max(video.view, 1)) - 2.0) / 5.0))  # 100 ~ 10,000,000 映射到 0~1
+        like = min(1.0, max(0.0, float(video.like_rate or 0.0) / 0.08))
+        completion = min(1.0, max(0.0, float(video.completion_rate or 0.0) / 0.60))
+        competition = max(0.0, float(video.competition_score or 0.0))
+        # 竞争度 1 为平均水平；越低（蓝海）得分越高，越高（红海）得分越低。
+        competition_factor = 1.0 / (1.0 + competition)
+        raw = 0.40 * traffic + 0.25 * like + 0.20 * completion + 0.15 * competition_factor
+        return round(max(0.0, min(1.0, raw)) * 100.0, 2)
 
     # 拉取全站热点视频样本。
     def fetch_hot_videos(self) -> List[VideoMetrics]:
@@ -722,16 +751,21 @@ class TopicAgent:
         return cleaned[:60]
 
     # 从样本里筛出和种子主题更相关的视频。
+    # 说明：在“任意命中一个关键词”的基础上，按命中关键词数量与长度加权排序，优先返回更贴合的视频。
     def _find_related_videos(self, seed_topic: str, videos: List[VideoMetrics]) -> List[VideoMetrics]:
         keywords = self._extract_keywords(seed_topic)
         if not keywords:
             return []
-        related = []
+        scored: List[tuple[float, VideoMetrics]] = []
         for video in videos:
             title = video.title.lower()
-            if any(keyword in title for keyword in keywords[:4]):
-                related.append(video)
-        return sorted(related, key=self._score_video, reverse=True)
+            matched = [keyword for keyword in keywords[:6] if keyword in title]
+            if not matched:
+                continue
+            relevance = sum(len(keyword) for keyword in matched)
+            scored.append((relevance, video))
+        scored.sort(key=lambda item: (item[0], self._score_video(item[1])), reverse=True)
+        return [video for _, video in scored]
 
     # 为种子主题变体生成解释文案，说明为什么值得做。
     def _build_seed_reason(

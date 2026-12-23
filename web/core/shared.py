@@ -19,9 +19,11 @@ from uuid import uuid4
 
 from flask import Response, jsonify, render_template, request, stream_with_context
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
+
+from core.knowledge_base import Document, KnowledgeBase, LazyKnowledgeBase, sample as kb_sample
 
 from bilibili_api import sync, video
 
@@ -29,13 +31,12 @@ from agents.copywriting_agent import CopywritingAgent
 from agents.llm_workspace_agent import AgentTool, LLMWorkspaceAgent, RetrievalTool
 from agents.optimization_agent import OptimizationAgent
 from agents.topic_agent import TopicAgent
-from knowledge_base import Document, KnowledgeBase, sample as kb_sample
-from knowledge_sync import ingest_uploaded_file, update_chroma_knowledge_base
-from config import CONFIG
-from llm_client import LLMClient, format_llm_error, llm_error_http_status, should_skip_same_provider_fallback
+from core.knowledge_sync import ingest_uploaded_file, update_chroma_knowledge_base
+from core.config import CONFIG
+from core.llm_client import LLMClient, format_llm_error, llm_error_http_status, should_skip_same_provider_fallback
 from main import run_copy, run_operate, run_optimize, run_pipeline, run_topic
-from models import to_plain_data
-from observability import configure_langsmith, traceable
+from core.models import to_plain_data
+from core.observability import configure_langsmith, traceable
 from tools.search_tool import SearchTool
 
 LANGSMITH_RUNTIME = configure_langsmith("web")
@@ -341,10 +342,15 @@ RUNTIME_MODE_LABELS = {
 
 RAW_TOPIC_AGENT = TopicAgent()
 RAW_COPY_AGENT = CopywritingAgent()
-KNOWLEDGE_BASE = KnowledgeBase(persist_directory=CONFIG.vector_db_path)
-RUNTIME_TOOL_KNOWLEDGE_BASE = KnowledgeBase(
-    persist_directory=CONFIG.vector_db_path,
-    collection_name="workspace_runtime_knowledge",
+# 使用懒加载代理：Web 应用启动/测试导入时不再加载 embedding 模型，首次调用检索等接口时才初始化。
+KNOWLEDGE_BASE = LazyKnowledgeBase(
+    lambda: KnowledgeBase(persist_directory=CONFIG.vector_db_path)
+)
+RUNTIME_TOOL_KNOWLEDGE_BASE = LazyKnowledgeBase(
+    lambda: KnowledgeBase(
+        persist_directory=CONFIG.vector_db_path,
+        collection_name="workspace_runtime_knowledge",
+    )
 )
 LONG_TERM_MEMORY = None
 WEB_SEARCH = SearchTool()

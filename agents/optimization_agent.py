@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import re
-from statistics import mean
 from typing import Dict, List
 
 from bilibili_api import sync, video
 
-from db import SQLiteStore
-from llm_client import LLMClient
-from models import OptimizationSuggestion, VideoMetrics
+from core.db import SQLiteStore
+from core.llm_client import LLMClient
+from core.models import OptimizationSuggestion, VideoMetrics
+from core.schemas import OptimizationSuggestionSchema
 
 
 class OptimizationAgent:
@@ -303,19 +303,39 @@ class OptimizationAgent:
             return metrics
 
     # 把当前视频和对标样本做规则对比，输出可直接执行的诊断与内容建议。
+    # 说明：播放量分布通常长尾偏态，直接取均值容易被个别爆款拉高；这里改用中位数做基准，
+    # 并对点赞率/完播率给出与中位数的对比，使“爆款/低表现”的判断更稳健。
     def _rule_based_diagnosis(self, current: VideoMetrics, benchmark_videos: List[VideoMetrics]) -> Dict[str, List[str] | str]:
-        avg_views = mean([v.view for v in benchmark_videos]) if benchmark_videos else current.view
-        avg_like_rate = mean([v.like_rate for v in benchmark_videos]) if benchmark_videos else current.like_rate
+        def _median(values: List[float]) -> float:
+            ordered = sorted(float(v) for v in values)
+            size = len(ordered)
+            if size == 0:
+                return 0.0
+            mid = size // 2
+            if size % 2 == 1:
+                return ordered[mid]
+            return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+        views = [v.view for v in benchmark_videos if v.view > 0]
+        like_rates = [v.like_rate for v in benchmark_videos if v.like_rate > 0]
+        completion_rates = [v.completion_rate for v in benchmark_videos if v.completion_rate > 0]
+        median_views = _median(views) if views else float(current.view)
+        median_like_rate = _median(like_rates) if like_rates else float(current.like_rate)
+        median_completion = _median(completion_rates) if completion_rates else float(current.completion_rate)
         diagnosis = []
         content_suggestions = []
-        if current.view < avg_views * 0.6:
-            diagnosis.append("当前播放明显低于同类爆款，标题和封面吸引力不足。")
+        if median_views > 0 and current.view < median_views * 0.6:
+            diagnosis.append(
+                f"当前播放（{current.view:,}）明显低于同类样本中位数（{int(median_views):,}），标题和封面吸引力不足。"
+            )
             content_suggestions.append("前 3 秒直接抛出结果或反差观点，减少铺垫。")
-        if current.completion_rate < 0.45:
+        if current.completion_rate < min(0.45, median_completion * 0.8 if median_completion > 0 else 0.45):
             diagnosis.append("估算完播率偏低，开头钩子不够强或中段节奏偏慢。")
             content_suggestions.append("将开头控制在 8 秒内，并提前预告结尾收益点。")
-        if current.like_rate < avg_like_rate * 0.8:
-            diagnosis.append("点赞率偏低，说明共鸣点或可收藏价值不足。")
+        if median_like_rate > 0 and current.like_rate < median_like_rate * 0.8:
+            diagnosis.append(
+                f"点赞率（{current.like_rate:.2%}）低于同类样本中位数（{median_like_rate:.2%}），共鸣点或可收藏价值不足。"
+            )
             content_suggestions.append("增加一条可直接复制执行的清单，提高收藏和点赞意愿。")
         if not diagnosis:
             diagnosis.append("整体数据正常，建议做标题和封面的小幅 AB 测试。")
@@ -351,7 +371,9 @@ class OptimizationAgent:
             "请返回 JSON，字段包含 diagnosis, optimized_titles(2个), cover_suggestion, content_suggestions(数组)。"
             "optimized_titles 必须贴合原视频题材和口吻；如果原题是生活区 vlog / 日常记录，就输出叙事型、陈述型标题，不要提问、不要教学口吻，不要出现“90 秒讲清 / 做对这一步 / 效果会完全不一样”这类模板。"
         )
-        data = self.llm.invoke_json(system_prompt, user_prompt, fallback)
+        data = self.llm.invoke_json_validated(
+            system_prompt, user_prompt, fallback, schema_cls=OptimizationSuggestionSchema,
+        )
         return OptimizationSuggestion(
             bv_id=bv_id,
             diagnosis=data.get("diagnosis", fallback["diagnosis"]),

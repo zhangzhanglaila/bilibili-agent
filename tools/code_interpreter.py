@@ -1,89 +1,121 @@
-"""Simple code interpreter wrapper for analysis and data processing.
-代码解释器工具，用于执行和分析Python代码。
-主要通过LangChain的PythonAstREPLTool或原生exec来执行代码。
+"""Sandboxed code interpreter for safe Python code execution.
+
+Supports two execution paths:
+1. LangChain PythonAstREPLTool (preferred, AST-level safety)
+2. Restricted exec fallback (builtins sandbox + dangerous pattern blocking)
 """
 from __future__ import annotations
 
 import contextlib
 import io
+import re
 import traceback
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Any, Dict
 
-# 尝试导入LangChain的Python AST REPL工具
-# 该工具提供更安全的Python代码执行环境
-try:
-    from langchain_experimental.tools.python.tool import PythonAstREPLTool
-except Exception:  # pragma: no cover
-    PythonAstREPLTool = None
+# Restricted builtins: only safe functions, no access to os/sys/import/open/exec/eval
+SAFE_BUILTINS: dict[str, Any] = {
+    "print": print, "len": len, "range": range, "str": str,
+    "int": int, "float": float, "list": list, "dict": dict,
+    "set": set, "tuple": tuple, "min": min, "max": max,
+    "sum": sum, "sorted": sorted, "enumerate": enumerate,
+    "zip": zip, "abs": abs, "round": round, "isinstance": isinstance,
+    "type": type, "bool": bool, "any": any, "all": all,
+    "reversed": reversed, "map": map, "filter": filter,
+    "True": True, "False": False, "None": None,
+    "ValueError": ValueError, "TypeError": TypeError,
+    "IndexError": IndexError, "KeyError": KeyError,
+    "Exception": Exception, "RuntimeError": RuntimeError,
+}
+
+# Patterns that indicate dangerous operations
+BLOCKED_PATTERNS = re.compile(
+    r'\bimport\b|__import__|open\s*\(|exec\s*\(|eval\s*\(|'
+    r'getattr\s*\(|globals\s*\(|locals\s*\(|'
+    r'subprocess|os\.|sys\.|shutil|socket|ctypes|'
+    r'__builtins__|__subclasses__|__class__|'
+    r'compile\s*\(|__code__|__globals__',
+    re.IGNORECASE,
+)
+
+# Defaults (overridden by config if available)
+_DEFAULT_TIMEOUT = 10
+_DEFAULT_MAX_OUTPUT = 10240
+
+
+def _get_config_value(key: str, default: Any) -> Any:
+    """Safely read a config value, returning default if config is unavailable."""
+    try:
+        from core.config import CONFIG
+        return getattr(CONFIG, key, default)
+    except Exception:
+        return default
+
+
+def _check_blocked(code: str) -> str:
+    """Return an error message if code contains blocked patterns, else empty string."""
+    match = BLOCKED_PATTERNS.search(code)
+    if match:
+        return f"blocked_operation: {match.group()}"
+    return ""
+
+
+def _exec_sandboxed(code: str, variables: dict[str, Any], timeout: float, max_output: int) -> Dict[str, Any]:
+    """Execute code in a sandboxed environment with timeout and output limits."""
+    block_reason = _check_blocked(code)
+    if block_reason:
+        return {"stdout": "", "result": "", "error": block_reason}
+
+    buffer = io.StringIO()
+    local_scope = dict(variables)
+
+    def _run():
+        with contextlib.redirect_stdout(buffer):
+            exec(code, {"__builtins__": SAFE_BUILTINS}, local_scope)
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        future = executor.submit(_run)
+        future.result(timeout=timeout)
+    except FutureTimeout:
+        return {"stdout": "", "result": "", "error": f"execution_timeout ({timeout}s)"}
+    except Exception:
+        stdout = buffer.getvalue()
+        if len(stdout) > max_output:
+            stdout = stdout[:max_output] + "...[truncated]"
+        return {"stdout": stdout, "result": "", "error": traceback.format_exc(limit=1).strip()}
+    finally:
+        executor.shutdown(wait=False)
+
+    stdout = buffer.getvalue()
+    if len(stdout) > max_output:
+        stdout = stdout[:max_output] + "...[truncated]"
+    return {
+        "stdout": stdout,
+        "result": str(local_scope.get("result", "")).strip(),
+        "error": "",
+    }
 
 
 class CodeInterpreterTool:
-    """代码解释器类，提供安全的Python代码执行能力。
+    """Sandboxed code interpreter with restricted builtins and timeout."""
 
-    支持两种执行方式：
-    1. LangChain的PythonAstREPLTool（优先使用，更安全）
-    2. 原生exec（备选方案）
-    """
     def __init__(self) -> None:
-        """初始化代码解释器工具。
-
-        尝试创建PythonAstREPLTool实例。
-        如果导入失败或创建失败，则self._tool为None，
-        后续将使用原生exec作为备选执行方式。
-        """
+        # 说明：旧实现构造函数里会 eager 导入 langchain_experimental 的 PythonAstREPLTool，
+        # 但 run() 实际始终走 _exec_sandboxed（PythonAstREPLTool 不做危险操作拦截）。
+        # 该导入会级联加载 pandas/pyarrow/datasets/torch 等重型依赖（耗时数秒，且在某些
+        # 环境下与 sentence-transformers 的原生扩展冲突），因此这里不再加载。
         self._tool = None
-        if PythonAstREPLTool is not None:
-            try:
-                self._tool = PythonAstREPLTool()
-            except Exception:
-                self._tool = None
 
     def run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """执行Python代码的核心方法。
-
-        Args:
-            payload: 包含以下键的字典：
-                - code: 要执行的Python代码字符串
-                - variables: 可选的变量字典，会被注入到执行环境中
-
-        Returns:
-            包含执行结果的字典：
-                - stdout: 标准输出内容
-                - result: 执行结果（如果有的话）
-                - error: 错误信息（如果有的话）
-        """
-        # 提取并清理代码字符串
         code = str(payload.get("code") or "").strip()
-        # 提取变量字典，确保是dict类型
         variables = payload.get("variables") if isinstance(payload.get("variables"), dict) else {}
-        # 如果没有提供代码，返回错误信息
         if not code:
             return {"stdout": "", "result": "", "error": "missing_code"}
 
-        # 优先使用LangChain的PythonAstREPLTool执行代码
-        if self._tool is not None:
-            try:
-                # 将变量注入到工具的本地作用域
-                self._tool.locals.update(variables)
-                # 执行代码
-                result = self._tool.run(code)
-                return {"stdout": "", "result": str(result or "").strip(), "error": ""}
-            except Exception as exc:
-                # 执行出错，返回错误信息
-                return {"stdout": "", "result": "", "error": str(exc)}
+        timeout = _get_config_value("code_interpreter_timeout_seconds", _DEFAULT_TIMEOUT)
+        max_output = _get_config_value("code_interpreter_max_output_bytes", _DEFAULT_MAX_OUTPUT)
 
-        # 备选方案：使用原生exec执行代码
-        # 创建StringIO缓冲区来捕获标准输出
-        buffer = io.StringIO()
-        # 创建独立的本地作用域，避免污染全局环境
-        local_scope = dict(variables)
-        try:
-            # 重定向标准输出到缓冲区
-            with contextlib.redirect_stdout(buffer):
-                # 在隔离的作用域中执行代码
-                exec(code, {"__builtins__": __builtins__}, local_scope)
-        except Exception:
-            # 执行出错，捕获异常信息并返回
-            return {"stdout": buffer.getvalue(), "result": "", "error": traceback.format_exc(limit=1).strip()}
-        # 执行成功，返回stdout和result（如果有的话）
-        return {"stdout": buffer.getvalue(), "result": str(local_scope.get("result", "")).strip(), "error": ""}
+        # Always use sandboxed exec (even if PythonAstREPLTool is available)
+        # because PythonAstREPLTool does not block dangerous operations
+        return _exec_sandboxed(code, variables, timeout=timeout, max_output=max_output)

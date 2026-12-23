@@ -11,14 +11,14 @@
 ```text
 web/app.py                     -> Controller / API 层
 main.py                        -> CLI Facade
-graph.py                       -> Workflow Orchestrator
+core/graph.py                       -> Workflow Orchestrator
 agents/*.py                    -> Service
-knowledge_sync.py              -> Knowledge Sync Service
-knowledge_base.py              -> Vector Store Service
-llm_client.py                  -> LLM SDK Wrapper
-config.py                      -> ConfigurationProperties
-models.py                      -> DTO / VO
-db.py                          -> Repository / DAO
+core/knowledge_sync.py              -> Knowledge Sync Service
+core/knowledge_base.py              -> Vector Store Service
+core/llm_client.py                  -> LLM SDK Wrapper
+core/config.py                      -> ConfigurationProperties
+core/models.py                      -> DTO / VO
+core/db.py                          -> Repository / DAO
 web/templates + web/static     -> 前端页面
 ```
 
@@ -35,13 +35,13 @@ web/templates + web/static     -> 前端页面
 
 ### 2.2 配置不是分层 Bean，而是一个 dataclass
 
-环境变量统一从 [config.py](../config.py) 读取，核心类是：
+环境变量统一从 [core/config.py](../core/config.py) 读取，核心类是：
 
 - `AppConfig`
 
 ### 2.3 工作流编排不是 `@Transactional` 风格，而是 LangGraph
 
-[graph.py](../graph.py) 负责把：
+[core/graph.py](../core/graph.py) 负责把：
 
 - 选题
 - 文案
@@ -54,23 +54,23 @@ web/templates + web/static     -> 前端页面
 
 知识库实现分两层：
 
-- [knowledge_base.py](../knowledge_base.py)：向量库读写
-- [knowledge_sync.py](../knowledge_sync.py)：文件导入、热门样本同步
+- [core/knowledge_base.py](../core/knowledge_base.py)：向量库读写
+- [core/knowledge_sync.py](../core/knowledge_sync.py)：文件导入、热门样本同步
 
 ## 3. 当前项目建议阅读顺序
 
 推荐按下面顺序读：
 
-1. [config.py](../config.py)
+1. [core/config.py](../core/config.py)
 2. [web/app.py](../web/app.py)
 3. [web/templates/index.html](../web/templates/index.html)
 4. [web/static/app.js](../web/static/app.js)
-5. [knowledge_base.py](../knowledge_base.py)
-6. [knowledge_sync.py](../knowledge_sync.py)
+5. [core/knowledge_base.py](../core/knowledge_base.py)
+6. [core/knowledge_sync.py](../core/knowledge_sync.py)
 7. [agents/topic_agent.py](../agents/topic_agent.py)
 8. [agents/copywriting_agent.py](../agents/copywriting_agent.py)
 9. [agents/optimization_agent.py](../agents/optimization_agent.py)
-10. [graph.py](../graph.py)
+10. [core/graph.py](../core/graph.py)
 11. [main.py](../main.py)
 12. [08_Agent智能体模块专项技术文档.md](./08_Agent智能体模块专项技术文档.md)
 
@@ -159,15 +159,15 @@ web/templates + web/static     -> 前端页面
 看：
 
 - `agents/*.py`
-- `knowledge_sync.py`
+- `core/knowledge_sync.py`
 - `web/app.py` 里的规则辅助函数
 
 ### 7.4 改知识库行为
 
 看：
 
-- `knowledge_base.py`
-- `knowledge_sync.py`
+- `core/knowledge_base.py`
+- `core/knowledge_sync.py`
 - `web/app.py` 的知识库接口
 
 ## 8. 当前项目最容易踩坑的点

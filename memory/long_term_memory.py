@@ -17,8 +17,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List
 
-from config import CONFIG
-from knowledge_base import build_default_embeddings
+from core.config import CONFIG
+from core.knowledge_base import build_default_embeddings
 
 try:
     from langchain_chroma import Chroma

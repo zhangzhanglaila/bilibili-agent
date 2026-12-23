@@ -13,8 +13,8 @@ if str(ROOT) not in sys.path:
 
 from agents.llm_workspace_agent import RetrievalTool
 from chains.router_chain import route_request
-from knowledge_base import Document, KnowledgeBase, build_default_embeddings
-from knowledge_sync import ingest_uploaded_file, update_chroma_knowledge_base
+from core.knowledge_base import Document, KnowledgeBase, build_default_embeddings
+from core.knowledge_sync import ingest_uploaded_file, update_chroma_knowledge_base
 from memory.long_term_memory import LongTermMemory
 from tools.code_interpreter import CodeInterpreterTool
 from tools.search_tool import SearchTool
@@ -145,7 +145,7 @@ class RagIntegrationTests(unittest.TestCase):
 
     def test_ingest_uploaded_file_uses_add_document(self) -> None:
         """测试文件上传后使用add_document存储"""
-        with patch("knowledge_sync.add_document") as mocked_add_document, patch("knowledge_sync.document_exists") as mocked_exists:
+        with patch("core.knowledge_sync.add_document") as mocked_add_document, patch("core.knowledge_sync.document_exists") as mocked_exists:
             mocked_exists.return_value = False
             mocked_add_document.return_value = {"status": "ok", "document_id": "file:test:1", "chunk_count": 2}
 
@@ -161,7 +161,7 @@ class RagIntegrationTests(unittest.TestCase):
 
     def test_update_chroma_knowledge_base_delegates_to_crawler(self) -> None:
         """测试更新Chroma知识库时委托给爬虫"""
-        with patch("knowledge_sync.crawl_and_store_bilibili_hot_videos") as mocked_crawler:
+        with patch("core.knowledge_sync.crawl_and_store_bilibili_hot_videos") as mocked_crawler:
             mocked_crawler.return_value = {"status": "ok", "total_saved": 3, "boards": []}
 
             result = update_chroma_knowledge_base(per_board_limit=6)

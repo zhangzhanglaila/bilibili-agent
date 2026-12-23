@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from agents.llm_workspace_agent import AgentTool, LLMWorkspaceAgent
-from config import CONFIG
+from core.config import CONFIG
 from tools.search_tool import SearchTool
 
 

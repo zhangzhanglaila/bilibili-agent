@@ -6,9 +6,10 @@ from pathlib import Path
 
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
-from observability import export_recent_traces_to_file, flush_traces
-import metrics as _perf
-import cache as _cache
+from core.observability import export_recent_traces_to_file, flush_traces
+import core.metrics as _perf
+import core.cache as _cache
+from security.prompt_guard import detect_injection, sanitize_user_input
 
 from web.core.shared import (
     CONFIG,
@@ -259,11 +260,15 @@ def api_resolve_bili_link():
 @api_bp.post("/api/module-create")
 def api_module_create():
     data = request.get_json(silent=True) or {}
-    field_name = (data.get("field") or "").strip()
-    direction = (data.get("direction") or "").strip()
-    idea = (data.get("idea") or "").strip()
+    field_name = sanitize_user_input(data.get("field", ""))
+    direction = sanitize_user_input(data.get("direction", ""))
+    idea = sanitize_user_input(data.get("idea", ""))
     if not field_name and not direction and not idea:
         return jsonify({"success": False, "error": "请至少输入领域、方向、想法中的一项"}), 400
+    for label, value in [("领域", field_name), ("方向", direction), ("想法", idea)]:
+        is_inj, _ = detect_injection(value)
+        if is_inj:
+            return jsonify({"success": False, "error": f"{label}输入包含不安全的指令模式，请重新输入。"}), 400
 
     if runtime_llm_enabled():
         with _perf.TimedBlock("create", "unknown") as block:
@@ -414,9 +419,12 @@ def api_chat():
         return jsonify({"success": False, "error": "当前是无 Key 逻辑模式，请先开启 LLM Agent 模式后再使用智能对话助手。"}), 400
 
     data = request.get_json(silent=True) or {}
-    message = (data.get("message") or "").strip()
+    message = sanitize_user_input(data.get("message", ""))
     if not message:
         return jsonify({"success": False, "error": "请输入对话内容"}), 400
+    is_injection, reason = detect_injection(message)
+    if is_injection:
+        return jsonify({"success": False, "error": "输入内容包含不安全的指令模式，请重新输入。"}), 400
 
     t0 = time.time()
     try:

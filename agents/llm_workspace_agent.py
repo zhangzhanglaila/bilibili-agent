@@ -7,10 +7,10 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Sequence
 
-from config import CONFIG
-from knowledge_base import retrieve as kb_retrieve
-from llm_client import LLMClient
-from observability import end_trace, trace_block, traceable
+from core.config import CONFIG
+from core.knowledge_base import retrieve as kb_retrieve
+from core.llm_client import LLMClient
+from core.observability import end_trace, trace_block, traceable
 
 if TYPE_CHECKING:
     from memory.long_term_memory import LongTermMemory

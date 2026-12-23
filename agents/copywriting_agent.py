@@ -4,8 +4,9 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
-from llm_client import LLMClient
-from models import CopywritingResult, TopicIdea
+from core.llm_client import LLMClient
+from core.models import CopywritingResult, TopicIdea
+from core.schemas import CopywritingResultSchema
 
 
 STYLE_GUIDE = {
@@ -702,7 +703,9 @@ class CopywritingAgent:
             "字段为 titles(3个标题), script(数组，每项包含section/duration/content), "
             "description, tags(10-15个), pinned_comment。"
         )
-        data = self.llm.invoke_json(system_prompt, user_prompt, fallback_json)
+        data = self.llm.invoke_json_validated(
+            system_prompt, user_prompt, fallback_json, schema_cls=CopywritingResultSchema,
+        )
         if not isinstance(data, dict):
             data = fallback_json
 

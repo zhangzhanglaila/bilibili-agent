@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from knowledge_base import Document, KnowledgeBase
+from core.knowledge_base import Document, KnowledgeBase
 
 
 class KnowledgeBaseSanitizationTests(unittest.TestCase):

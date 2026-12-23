@@ -6,9 +6,9 @@ from typing import Dict, Iterable, List
 
 from bilibili_api import comment, sync, video
 
-from config import CONFIG
-from llm_client import LLMClient
-from models import InteractionAction, OperationResult
+from core.config import CONFIG
+from core.llm_client import LLMClient
+from core.models import InteractionAction, OperationResult
 
 
 DEFAULT_REPLY_TEMPLATES = {

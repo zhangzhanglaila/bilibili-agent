@@ -16,3 +16,5 @@ python-docx>=1.1.2
 pypdf>=5.0.1
 sentence-transformers>=3.0.1
 redis>=5.0.0
+pydantic>=2.0
+jieba>=0.42

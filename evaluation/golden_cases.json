@@ -1,0 +1,71 @@
+[
+    {
+        "id": "create_001",
+        "module": "module_create",
+        "input": {"field": "美食", "direction": "家常菜", "idea": "简单易学的家常菜", "partition": "life", "style": "干货"},
+        "expectations": {
+            "topic_result_ideas_count": 3,
+            "copy_result_titles_count": 3,
+            "copy_result_script_min_sections": 4,
+            "no_question_titles": true,
+            "tags_count_min": 5
+        }
+    },
+    {
+        "id": "create_002",
+        "module": "module_create",
+        "input": {"field": "科技", "direction": "AI工具", "idea": "介绍好用的AI工具", "partition": "tech", "style": "教学"},
+        "expectations": {
+            "topic_result_ideas_count": 3,
+            "copy_result_titles_count": 3,
+            "copy_result_script_min_sections": 4,
+            "no_question_titles": true,
+            "tags_count_min": 5
+        }
+    },
+    {
+        "id": "create_003",
+        "module": "module_create",
+        "input": {"field": "生活", "direction": "vlog", "idea": "日常记录", "partition": "life", "style": "搞笑"},
+        "expectations": {
+            "topic_result_ideas_count": 3,
+            "copy_result_titles_count": 3,
+            "copy_result_script_min_sections": 4,
+            "no_question_titles": true,
+            "tags_count_min": 5
+        }
+    },
+    {
+        "id": "copy_001",
+        "module": "copy",
+        "input": {"topic": "赶海vlog", "style": "干货"},
+        "expectations": {
+            "titles_count": 3,
+            "no_question_titles": true,
+            "script_min_sections": 4,
+            "tags_count_min": 5
+        }
+    },
+    {
+        "id": "copy_002",
+        "module": "copy",
+        "input": {"topic": "Python编程入门教程", "style": "教学"},
+        "expectations": {
+            "titles_count": 3,
+            "no_question_titles": true,
+            "script_min_sections": 4,
+            "tags_count_min": 5
+        }
+    },
+    {
+        "id": "copy_003",
+        "module": "copy",
+        "input": {"topic": "情侣日常vlog", "style": "搞笑"},
+        "expectations": {
+            "titles_count": 3,
+            "no_question_titles": true,
+            "script_min_sections": 4,
+            "tags_count_min": 3
+        }
+    }
+]

@@ -68,7 +68,7 @@
 
 4. 再看每个工具的真实实现  
    顺序建议：
-   - `retrieval` -> `knowledge_base.py:539-704`
+   - `retrieval` -> `core/knowledge_base.py:539-704`
    - `creator_briefing / hot_board_snapshot / video_briefing` -> `web/services/llm.py` 中的 `build_creator_briefing()`、`build_hot_board_snapshot()`、`build_video_briefing()` 工具 handler
    - `web_search` -> `tools/search_tool.py:14-49`
    - `code_interpreter` -> `tools/code_interpreter.py:15-45`
@@ -113,9 +113,9 @@
 | 技术项 | 精准代码位置 | 在项目中的作用 |
 | --- | --- | --- |
 | 自研严格 Agent 运行时 | `agents/llm_workspace_agent.py:16-22`、`agents/llm_workspace_agent.py:36-467` | 统一管理工具注册、工具循环、最终结果校验、记忆、Reflection |
-| LangChain/OpenAI LLM 接入 | `llm_client.py:119-173`、`llm_client.py:451-461` | 负责模型初始化、可用性检查、JSON 强约束调用 |
-| Retrieval / RAG 工具 | `agents/llm_workspace_agent.py:22-33`、`agents/llm_workspace_agent.py:137-168`、`knowledge_base.py:539-582`、`knowledge_base.py:642-704` | 本地知识库切片入库、向量检索、自动注入 Agent scratchpad |
-| Embedding / 向量库 | `knowledge_base.py:52-131`、`knowledge_base.py:178-232` | 构建 embedding、接入 Chroma、支持 fallback |
+| LangChain/OpenAI LLM 接入 | `core/llm_client.py:119-173`、`core/llm_client.py:451-461` | 负责模型初始化、可用性检查、JSON 强约束调用 |
+| Retrieval / RAG 工具 | `agents/llm_workspace_agent.py:22-33`、`agents/llm_workspace_agent.py:137-168`、`core/knowledge_base.py:539-582`、`core/knowledge_base.py:642-704` | 本地知识库切片入库、向量检索、自动注入 Agent scratchpad |
+| Embedding / 向量库 | `core/knowledge_base.py:52-131`、`core/knowledge_base.py:178-232` | 构建 embedding、接入 Chroma、支持 fallback |
 | creator_briefing 工具 | `web/services/llm.py` 中的 `build_creator_briefing()` 工具 handler | 为选题创作模块生成市场简报 |
 | video_briefing 工具 | `web/services/llm.py` 中的 `build_video_briefing()` 工具 handler | 解析视频并抓取对应市场样本，主要供聊天链路使用 |
 | hot_board_snapshot 工具 | `web/services/llm.py` 中的 `build_hot_board_snapshot()` 工具 handler | 获取热点榜/分区样本，支持趋势类判断 |
@@ -179,9 +179,9 @@
 
 **代码位置**
 
-- LangChain `ChatOpenAI` 初始化：`llm_client.py:119-165`
-- 可用性检查：`llm_client.py:171-173`
-- 强制 JSON 调用：`llm_client.py:451-461`
+- LangChain `ChatOpenAI` 初始化：`core/llm_client.py:119-165`
+- 可用性检查：`core/llm_client.py:171-173`
+- 强制 JSON 调用：`core/llm_client.py:451-461`
 
 **实现方式**
 
@@ -192,16 +192,16 @@
   - model
   - reasoning_effort
 - 如果安装了 `langchain_openai`，则直接实例化 `ChatOpenAI`：
-  - `llm_client.py:149-165`
+  - `core/llm_client.py:149-165`
 - Agent 场景统一通过 `invoke_json_required()` 强制模型返回 JSON：
-  - `llm_client.py:451-461`
+  - `core/llm_client.py:451-461`
 
 **触发条件**
 
 - Agent 执行前统一调用 `self.llm.require_available()`：
   - `agents/llm_workspace_agent.py:330`
 - 如果模型不可用，直接抛错，不会进入工具循环：
-  - `llm_client.py:171-173`
+  - `core/llm_client.py:171-173`
 
 **实际调用规则**
 
@@ -218,8 +218,8 @@
 
 - Retrieval 工具注册：`agents/llm_workspace_agent.py:22-33`
 - 自动检索注入：`agents/llm_workspace_agent.py:137-168`
-- 知识入库：`knowledge_base.py:539-582`
-- 知识检索：`knowledge_base.py:642-704`
+- 知识入库：`core/knowledge_base.py:539-582`
+- 知识检索：`core/knowledge_base.py:642-704`
 - 全局知识库实例：`web/core/shared.py:344`
 
 **实现方式**
@@ -230,12 +230,12 @@
   1. 文本切片 `_split_text()`
   2. 对切片执行 `embed_documents()`
   3. 写入 Chroma / chromadb / fallback store
-  - `knowledge_base.py:539-582`
+  - `core/knowledge_base.py:539-582`
 - 检索流程：
   1. 对 query 执行 `embed_query()`
   2. 走 LangChain Chroma / chromadb 查询
   3. 返回 `matches`
-  - `knowledge_base.py:620-704`
+  - `core/knowledge_base.py:620-704`
 
 **触发条件**
 
@@ -257,7 +257,7 @@
   - `metadata`
   - `score`
   这些 observation 文本化结果：
-  - `knowledge_base.py:642-704`
+  - `core/knowledge_base.py:642-704`
   - `agents/llm_workspace_agent.py:57-70`
 
 ---
@@ -266,36 +266,36 @@
 
 **代码位置**
 
-- `DeterministicEmbeddings`：`knowledge_base.py:52-75`
-- `SemanticEmbeddings`：`knowledge_base.py:78-131`
-- 默认 embedding 构造：`knowledge_base.py:177-179`
-- 知识库初始化：`knowledge_base.py:182-232`
+- `DeterministicEmbeddings`：`core/knowledge_base.py:52-75`
+- `SemanticEmbeddings`：`core/knowledge_base.py:78-131`
+- 默认 embedding 构造：`core/knowledge_base.py:177-179`
+- 知识库初始化：`core/knowledge_base.py:182-232`
 - 长期记忆同样复用 embedding：`memory/long_term_memory.py:25-30`
 
 **实现方式**
 
 - 优先使用 `sentence-transformers` 的语义向量：
-  - `knowledge_base.py:78-131`
+  - `core/knowledge_base.py:78-131`
 - 如果依赖缺失或模型加载失败，则回退到确定性向量：
-  - `knowledge_base.py:98-113`
+  - `core/knowledge_base.py:98-113`
 - 当前仓库配置项默认指向本地 `bge-small-zh-v1.5`：
   - `.env:22`
-  - `config.py:70-72`
+  - `core/config.py:100-105`
 - 在项目虚拟环境 `.venv` 可正常加载模型时，`embed_query()` / `embed_documents()` 实际工作在 **512 维**；
   如果 `sentence-transformers` 或模型不可用，才会退回 `DeterministicEmbeddings(dimension=192)`：
-  - `knowledge_base.py:52-75`
-  - `knowledge_base.py:78-131`
+  - `core/knowledge_base.py:52-75`
+  - `core/knowledge_base.py:78-131`
 - 向量库优先使用：
   1. `langchain_chroma`
   2. `chromadb`
   3. `json_fallback`
-  - `knowledge_base.py:195-238`
+  - `core/knowledge_base.py:195-238`
 
 **触发条件**
 
 - 知识库实例化时自动初始化 embedding 和向量库：
   - `web/core/shared.py:344`（`KNOWLEDGE_BASE`）
-  - `knowledge_base.py:182-232`
+  - `core/knowledge_base.py:182-232`
 - 长期记忆实例化时也会自动初始化 embedding 和 Chroma collection：
   - `web/core/shared.py:349`（`LONG_TERM_MEMORY`）
   - `memory/long_term_memory.py:24-59`
@@ -303,11 +303,11 @@
 **实际调用规则**
 
 - RAG 检索与长期记忆使用的是同一套默认 embedding 构造函数：
-  - `knowledge_base.py:177-179`
+  - `core/knowledge_base.py:177-179`
   - `memory/long_term_memory.py:11`
 - Embedding 发生在本地 Python 后端：
-  - 知识库入库 `embed_documents()`：`knowledge_base.py:557`
-  - 知识库检索 `embed_query()`：`knowledge_base.py:621`、`knowledge_base.py:663`
+  - 知识库入库 `embed_documents()`：`core/knowledge_base.py:557`
+  - 知识库检索 `embed_query()`：`core/knowledge_base.py:621`、`core/knowledge_base.py:663`
   - 长期记忆检索同样调用 `embed_query()`：`memory/long_term_memory.py:168-194`
 - 云端 LLM 不参与向量生成，也不会直接处理向量数组。
 
@@ -569,7 +569,7 @@
 
 **代码位置**
 
-- 回流函数：在 `knowledge_base.py` 中的 `save_tool_result_to_knowledge_base()`
+- 回流函数：在 `core/knowledge_base.py` 中的 `save_tool_result_to_knowledge_base()`
 - 各工具 handler 内部调用：
   - `creator_briefing_tool_handler()` 内部调用
   - `video_briefing_tool_handler()` 内部调用
@@ -821,14 +821,14 @@
 
 4. “Embedding 在云端 LLM 里完成”不准确。  
    Embedding 完全发生在本地后端的知识库 / 长期记忆层，LLM 只消费 retrieval 返回的文本化 observation：
-   - `knowledge_base.py:557`
-   - `knowledge_base.py:621`
-   - `knowledge_base.py:663`
+   - `core/knowledge_base.py:557`
+   - `core/knowledge_base.py:621`
+   - `core/knowledge_base.py:663`
    - `memory/long_term_memory.py:168-194`
 
 5. “向量匹配后直接把向量发给 LLM”不准确。  
    传给 LLM 的是命中的原文片段、metadata、score；向量只用于检索排序：
-   - `knowledge_base.py:642-704`
+   - `core/knowledge_base.py:642-704`
    - `agents/llm_workspace_agent.py:57-70`
 
 **Mermaid 时序图**
@@ -978,5 +978,5 @@ Web API (web/routes/api.py)
 - `agents/llm_workspace_agent.py:315-467`
 - `web/services/llm.py`（各链路入口函数）
 - `web/core/shared.py:384-388`（`LLM_SCENE_ALLOWED_TOOLS`）
-- `knowledge_base.py:539-704`
+- `core/knowledge_base.py:539-704`
 - `memory/long_term_memory.py:145-203`
