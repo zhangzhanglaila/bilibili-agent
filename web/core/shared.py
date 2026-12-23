@@ -147,30 +147,6 @@ SEA_HARVEST_TARGET_KEYWORDS = (
     "蜘蛛蟹",
     "海货",
 )
-OVERSEAS_REFERENCE_LOCATION_TERMS = (
-    "海外",
-    "国外",
-    "法国",
-    "英国",
-    "德国",
-    "意大利",
-    "西班牙",
-    "葡萄牙",
-    "日本",
-    "韩国",
-    "泰国",
-    "越南",
-    "马来西亚",
-    "新加坡",
-    "印尼",
-    "美国",
-    "加拿大",
-    "澳大利亚",
-    "新西兰",
-    "挪威",
-    "冰岛",
-    "俄罗斯",
-)
 ANALYSIS_TOPIC_BAD_TAILS = (
     "换成",
     "结果先出",
@@ -183,21 +159,7 @@ ANALYSIS_TOPIC_BAD_TAILS = (
     "起步版",
     "更清楚",
 )
-NARRATIVE_REFERENCE_KEYWORDS = (
-    "网络喷子",
-    "网暴",
-    "蹲守",
-    "跟踪",
-    "喷子",
-    "人性",
-    "潜伏",
-    "线下见面",
-    "线下",
-    "见面",
-    "曝光",
-    "反转",
-    "真实故事",
-)
+
 VIDEO_KEYWORD_STOPWORDS = {
     "哔哩哔哩",
     "bilibili",

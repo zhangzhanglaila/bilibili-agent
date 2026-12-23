@@ -665,46 +665,117 @@ def clean_copy_text(value: object) -> str:
     return RAW_COPY_AGENT._clean_text(str(value or ""))
 
 
-# 统一清洗文案结果结构，确保前端拿到完整可用的字段。
-def normalize_copy_result_payload(copy_result: object, topic: str, style: str) -> dict:
+# 清洗单条文案文本，清理空白与多余标点。
+def _clean_script_line(value: object) -> str:
+    return clean_copy_text(str(value or ""))
+
+
+# 统一清洗文案结果结构：优先使用模型/调用方提供的真实内容，缺失字段不再用写死的赛道文案模板填充，
+# 而是用当前选题本身构造最小可用结构。
+def normalize_copy_result_payload(
+    copy_result: object,
+    topic: str,
+    style: str,
+    *,
+    seed_topic: str = "",
+    direction: str = "",
+    field_name: str = "",
+    ideas: list | None = None,
+) -> dict:
     clean_topic = clean_copy_text(topic) or "B站内容策划"
     clean_style = clean_copy_text(style) or "干货"
-    fallback_result = RAW_COPY_AGENT._fallback(clean_topic, clean_style)
-    fallback = {
-        "topic": clean_topic,
-        "style": clean_style,
-        "titles": fallback_result.titles,
-        "script": fallback_result.script,
-        "description": fallback_result.description,
-        "tags": fallback_result.tags,
-        "pinned_comment": fallback_result.pinned_comment,
-    }
+    source_topic = clean_copy_text(seed_topic) or clean_topic
+    fallback_titles = [
+        clean_topic,
+        f"{clean_topic}：完整过程记录" if not clean_topic.endswith("记录") else f"{clean_topic}的细节拆解",
+    ]
+    if direction:
+        fallback_titles[1] = f"{clean_topic}：围绕{direction}的一次完整记录"
+    fallback_script = [
+        {"section": "开头钩子", "duration": "0-8 秒", "content": f"先用一句话点明{clean_topic}里最值得看的结果或反差，别先做长铺垫。"},
+        {"section": "核心内容 1", "duration": "8-30 秒", "content": f"交代{clean_topic}最关键的场景和对象，给出观众一看就懂的信息。"},
+        {"section": "核心内容 2", "duration": "30-60 秒", "content": f"补充{clean_topic}的细节、对比或变化，让过程有递进。"},
+        {"section": "结尾互动", "duration": "60-75 秒", "content": f"结尾留一个和{clean_topic}有关的低门槛问题，引导观众在评论区补充自己的经历。"},
+    ]
+    fallback_tags: list[str] = []
+
+    def add_tag(value: object) -> None:
+        clean = clean_copy_text(str(value or ""))
+        if len(clean) >= 2 and clean not in fallback_tags:
+            fallback_tags.append(clean)
+
+    add_tag(clean_topic)
+    if field_name:
+        add_tag(field_name)
+    if direction:
+        add_tag(direction)
+    for idea in ideas or []:
+        if isinstance(idea, dict):
+            for keyword in idea.get("keywords") or []:
+                add_tag(keyword)
+    fallback_tags = fallback_tags[:12] or ["内容记录"]
+    fallback_description = (
+        f"围绕「{source_topic}」的完整记录。"
+        f"文案风格：{clean_style}。"
+        + (f"创作方向：{field_name} / {direction} / {clean_topic}。" if field_name or direction else "")
+    ).strip()
+    fallback_pinned = f"你更想看{clean_topic}里的哪一段继续展开？评论区告诉我。"
 
     if not isinstance(copy_result, dict):
-        return fallback
+        copy_result = {}
 
-    titles = RAW_COPY_AGENT._normalize_titles(copy_result.get("titles"), fallback["titles"])
-    script = RAW_COPY_AGENT._pick_script(copy_result, fallback_result)
+    # 标题：优先真实标题，其次只用当前选题生成的最小标题
+    raw_titles = copy_result.get("titles")
+    titles: list[str] = []
+    if isinstance(raw_titles, list):
+        for item in raw_titles:
+            clean = clean_copy_text(item)
+            if not clean or RAW_COPY_AGENT._is_bad_title(clean) or clean in titles:
+                continue
+            titles.append(clean)
+            if len(titles) >= 3:
+                break
+    if len(titles) < 3:
+        for candidate in fallback_titles:
+            if candidate and candidate not in titles:
+                titles.append(candidate)
+            if len(titles) >= 3:
+                break
 
-    tags_raw = copy_result.get("tags")
+    # 脚本：优先真实脚本（至少 4 段非空），否则使用基于当前选题的最小结构
+    script: list[dict[str, str]] = []
+    raw_script = copy_result.get("script")
+    if isinstance(raw_script, list):
+        for item in raw_script:
+            if not isinstance(item, dict):
+                continue
+            section = _clean_script_line(item.get("section", ""))
+            duration = _clean_script_line(item.get("duration", ""))
+            content = _clean_script_line(item.get("content", ""))
+            if not content:
+                continue
+            script.append({"section": section or "片段", "duration": duration or "", "content": content})
+    if len(script) < 4:
+        script = fallback_script
+
     tags: list[str] = []
-    if isinstance(tags_raw, list):
-        for item in tags_raw:
+    if isinstance(copy_result.get("tags"), list):
+        for item in copy_result.get("tags"):
             clean = clean_copy_text(item)
             if len(clean) < 2 or clean in tags:
                 continue
             tags.append(clean)
     if not tags:
-        tags = fallback["tags"]
+        tags = fallback_tags
 
     return {
         "topic": clean_copy_text(copy_result.get("topic", "")) or clean_topic,
         "style": clean_copy_text(copy_result.get("style", "")) or clean_style,
         "titles": titles,
         "script": script,
-        "description": clean_copy_text(copy_result.get("description", "")) or fallback["description"],
+        "description": clean_copy_text(copy_result.get("description", "")) or fallback_description,
         "tags": tags,
-        "pinned_comment": clean_copy_text(copy_result.get("pinned_comment", "")) or fallback["pinned_comment"],
+        "pinned_comment": clean_copy_text(copy_result.get("pinned_comment", "")) or fallback_pinned,
     }
 
 

@@ -177,3 +177,28 @@ class AnalysisDefaultsTests(unittest.TestCase):
         self.assertTrue(any("播放" in item for item in analysis["content_suggestions"]))
         # 不再出现写死的分区模板话术
         self.assertFalse(any("前 3 秒先抛结论" in item or "工作日 19:00-22:00" in item for item in analysis["analysis_points"] + analysis["content_suggestions"]))
+
+
+class CopywritingFallbackTests(unittest.TestCase):
+    def test_copy_agent_fallback_is_topic_driven_without_lane_templates(self) -> None:
+        from agents.copywriting_agent import CopywritingAgent
+        from web.services.runtime import normalize_copy_result_payload
+
+        agent = CopywritingAgent.__new__(CopywritingAgent)
+        result = agent._fallback("露营夜里突然下暴雨", "干货")
+        self.assertEqual(len(result.titles), 3)
+        self.assertTrue(all("露营" in title for title in result.titles))
+        self.assertEqual(len(result.script), 4)
+        self.assertTrue(all("露营" in item["content"] for item in result.script))
+        joined = " ".join(result.titles) + result.description + result.pinned_comment
+        self.assertNotIn("异地恋", joined)
+        self.assertNotIn("早午餐", joined)
+
+        # 其他赛道也走同一套逻辑，不再出现写死的固定文案
+        romance = agent._fallback("和女朋友在酒店吃早午餐的一天", "干货")
+        self.assertNotIn("小清吧", " ".join(romance.titles) + romance.description)
+
+        payload = normalize_copy_result_payload({"titles": ["露营遇到暴雨"], "script": []}, "露营夜里突然下暴雨", "干货")
+        self.assertEqual(payload["titles"][0], "露营遇到暴雨")
+        self.assertEqual(len(payload["script"]), 4)
+        self.assertIn("露营夜里突然下暴雨", payload["description"])

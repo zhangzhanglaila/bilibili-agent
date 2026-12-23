@@ -66,14 +66,6 @@ def append_benchmark_term(terms: list[str], value: object, limit: int = 8) -> No
         del terms[limit:]
 
 
-# 根据查询文本和已解析的视频信息构建参考匹配关键词列表。
-def build_reference_match_terms(query_text: str = "", resolved: dict | None = None) -> list[str]:
-    terms: list[str] = []
-    for term in ranking_target_terms(resolved, query_text):
-        append_benchmark_term(terms, term, limit=24)
-    return terms[:24]
-
-
 # 将 VideoMetrics 对象或同结构对象展开为普通字典。
 def serialize_video_metric(video_metric: object) -> dict:
     payload = video_metric.to_dict() if hasattr(video_metric, "to_dict") else dict(video_metric)
@@ -457,6 +449,10 @@ def extract_reference_terms(text: str) -> list[str]:
     terms: list[str] = []
 
     for chunk in chunks:
+        if len(terms) >= 48:
+            break
+        # 过长文本（如整段简介）只取前缀，避免生成大量无意义 n-gram 噪声
+        chunk = chunk[:48]
         append_reference_term(terms, chunk)
         if re.fullmatch(r"[A-Za-z0-9]+", chunk):
             continue
@@ -466,6 +462,10 @@ def extract_reference_terms(text: str) -> list[str]:
         for size in range(max_size, min_size - 1, -1):
             for index in range(0, len(chunk) - size + 1):
                 append_reference_term(terms, chunk[index : index + size])
+                if len(terms) >= 64:
+                    break
+            if len(terms) >= 64:
+                break
     return terms[:32]
 
 
@@ -935,20 +935,6 @@ def reference_video_needs_semantic_refresh(item: dict) -> bool:
     tname = str(item.get("tname") or "").strip()
     keywords = extract_video_keywords(item.get("keywords"))
     return not partition or not topic or (not tname and not keywords)
-
-
-# 为参考视频构建语义描述文本，用于内容分析和匹配。
-def build_reference_semantic_text(item: dict) -> str:
-    parts = [
-        str(item.get("title") or ""),
-        str(item.get("topic") or ""),
-        str(item.get("tname") or ""),
-        str(item.get("partition") or ""),
-        str(item.get("partition_label") or ""),
-        str(item.get("style") or ""),
-        " ".join(extract_video_keywords(item.get("keywords"))),
-    ]
-    return normalize_reference_text(" ".join(part for part in parts if part))
 
 
 # 为最终展示前的参考视频补齐播放、点赞和基础信息。
