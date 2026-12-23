@@ -5,6 +5,7 @@ from importlib import import_module
 import time
 
 from web.services.runtime import *
+from web.services.diagnosis import build_video_diagnosis, collect_diagnosis_peers
 
 # 延迟加载 web.app 模块，用于解决循环导入问题。
 def app_exports():
@@ -1101,131 +1102,102 @@ def normalize_performance_payload(performance: object) -> dict:
     return normalized
 
 
-# 用规则方式根据播放、点赞、投币、收藏等指标判断视频表现。
-def classify_video_performance(resolved: dict) -> dict:
-    stats = resolved.get("stats", {})
-    view = safe_int(stats.get("view"))
-    favorite = safe_int(stats.get("favorite"))
-    like_rate = float(stats.get("like_rate") or 0.0)
-    coin_rate = float(stats.get("coin_rate") or 0.0)
-    favorite_rate = float(stats.get("favorite_rate") or 0.0)
+# 用规则方式判断视频表现：优先与同方向对标样本做分位对比，样本不足时退回绝对指标阈值。
+def classify_video_performance(resolved: dict, peers: object = None) -> dict:
+    peer_source = collect_diagnosis_peers(peers) if peers is not None else []
+    diagnosis = build_video_diagnosis(resolved, peer_source)
+    return normalize_performance_payload(diagnosis)
 
-    score = 50
-    reasons: list[str] = []
 
-    if view >= 500000:
-        score += 18
-        reasons.append(f"当前播放 {view:,}，已经是明显爆款量级。")
-    elif view >= 200000:
-        score += 16
-        reasons.append(f"当前播放 {view:,}，已经具备很强的自然放大能力。")
-    elif view >= 100000:
-        score += 14
-        reasons.append(f"当前播放 {view:,}，已经达到明显起量水平。")
-    elif view >= 50000:
-        score += 11
-        reasons.append(f"当前播放 {view:,}，处于比较健康的流量区间。")
-    elif view >= 20000:
-        score += 8
-        reasons.append(f"当前播放 {view:,}，有一定自然流量基础。")
-    elif view >= 10000:
-        score += 5
-        reasons.append(f"当前播放 {view:,}，已经有基础曝光，但离更大放量还有距离。")
-    elif view >= 3000:
-        score += 2
-        reasons.append(f"当前播放 {view:,}，还处于早期验证阶段。")
-    else:
-        reasons.append(f"当前播放 {view:,}，整体曝光偏弱，仍有明显提升空间。")
+# 从未对齐的 performance 字典里安全读取对标洞察。
+def _performance_benchmark_insights(performance: dict) -> dict:
+    insights = performance.get("benchmark_insights") if isinstance(performance, dict) else {}
+    return insights if isinstance(insights, dict) else {}
 
-    if favorite_rate >= 0.03 or favorite >= 5000:
-        score += 16
-        reasons.append(f"收藏 {favorite:,}、收藏率 {favorite_rate:.2%}，说明内容留存价值非常强。")
-    elif favorite_rate >= 0.02 or favorite >= 2000:
-        score += 13
-        reasons.append(f"收藏 {favorite:,}、收藏率 {favorite_rate:.2%}，内容具备较强复用价值。")
-    elif favorite_rate >= 0.012 or favorite >= 800:
-        score += 10
-        reasons.append(f"收藏 {favorite:,}、收藏率 {favorite_rate:.2%}，收藏表现已经不错。")
-    elif favorite_rate >= 0.008 or favorite >= 300:
-        score += 7
-        reasons.append(f"收藏 {favorite:,}、收藏率 {favorite_rate:.2%}，内容开始体现留存价值。")
-    elif favorite_rate >= 0.004 or favorite >= 100:
-        score += 4
-        reasons.append(f"收藏 {favorite:,}、收藏率 {favorite_rate:.2%}，有一定收藏价值，但还不够强。")
-    elif favorite_rate >= 0.002 or favorite >= 30:
-        score += 2
-        reasons.append(f"收藏 {favorite:,}、收藏率 {favorite_rate:.2%}，留存价值偏弱。")
-    else:
-        reasons.append(f"收藏 {favorite:,}、收藏率 {favorite_rate:.2%}，说明内容的留存价值还不够突出。")
 
-    if like_rate >= 0.08:
-        score += 8
-        reasons.append(f"点赞率 {like_rate:.2%}，互动质量很高。")
-    elif like_rate >= 0.05:
-        score += 6
-        reasons.append(f"点赞率 {like_rate:.2%}，互动质量较高。")
-    elif like_rate >= 0.03:
-        score += 4
-        reasons.append(f"点赞率 {like_rate:.2%}，基本达到可继续放大的水平。")
-    elif like_rate >= 0.015:
-        score += 2
-        reasons.append(f"点赞率 {like_rate:.2%}，基础互动尚可。")
-    else:
-        reasons.append(f"点赞率 {like_rate:.2%}，说明内容共鸣还不够强。")
-
-    if coin_rate >= 0.008:
-        score += 4
-        reasons.append(f"投币率 {coin_rate:.2%}，用户认可度较高。")
-    elif coin_rate >= 0.005:
-        score += 3
-        reasons.append(f"投币率 {coin_rate:.2%}，有一定深度认可。")
-    elif coin_rate >= 0.002:
-        score += 1
-        reasons.append(f"投币率 {coin_rate:.2%}，有少量高意愿互动。")
-    else:
-        reasons.append(f"投币率 {coin_rate:.2%}，深度认可仍然偏弱。")
-
-    score = min(96, max(50, score))
-    is_hot = score >= 82
-    return normalize_performance_payload(
-        {
-        "label": "热门爆款" if is_hot else "播放偏低",
-        "is_hot": is_hot,
-        "score": score,
-        "reasons": reasons,
-        "summary": "这条视频更接近热门爆款，可重点拆解它为什么能火。"
-        if is_hot
-        else "这条视频当前更像播放偏低的视频，优先做针对性优化。",
-        }
-    )
+# 组装“同方向好视频好在哪”的要点，供热视频与低流量视频分析共用。
+def build_benchmark_comparison_points(performance: dict) -> list[str]:
+    insights = _performance_benchmark_insights(performance)
+    points: list[str] = []
+    for item in insights.get("what_good_looks_like") or []:
+        text = str(item or "").strip()
+        if text:
+            points.append(f"同方向标杆：{text}")
+    for item in insights.get("metric_gaps") or []:
+        text = str(item or "").strip()
+        if text and text not in points:
+            points.append(text)
+    return points
 
 
 # 为热门视频生成“为什么会火”和“还能怎么延展”的分析结果。
 def build_hot_analysis(resolved: dict, performance: dict, topic_result: dict) -> dict:
-    stats = resolved.get("stats", {})
     followup_topics = normalize_analysis_topics(topic_result, resolved.get("title", ""), limit=3)
-    analysis_points = performance["reasons"] + inspect_title_strength(resolved.get("title", ""))
-    analysis_points.append(
-        f"当前分区为 {resolved.get('partition_label', resolved.get('partition', '未知分区'))}，"
-        f"说明视频题材与该分区受众存在较高匹配度。"
-    )
+    insights = _performance_benchmark_insights(performance)
+    analysis_points: list[str] = []
+    for item in performance.get("key_findings") or performance.get("strengths") or []:
+        text = str(item or "").strip()
+        if text and text not in analysis_points:
+            analysis_points.append(text)
+    for item in performance.get("reasons") or []:
+        text = str(item or "").strip()
+        if text and text not in analysis_points:
+            analysis_points.append(text)
+    for item in build_benchmark_comparison_points(performance):
+        if item not in analysis_points:
+            analysis_points.append(item)
+    title_gap = [str(item or "").strip() for item in (insights.get("title_gap") or []) if str(item or "").strip()]
+    for item in title_gap:
+        if item not in analysis_points:
+            analysis_points.append(f"标题层面：{item}")
+    if title_gap:
+        analysis_points.extend(inspect_title_strength(resolved.get("title", "")))
+    elif not analysis_points:
+        analysis_points.extend(inspect_title_strength(resolved.get("title", "")))
     if followup_topics:
         analysis_points.append("围绕当前视频继续延展，仍然有可继续放大的选题空间。")
     return {
         "analysis_points": analysis_points,
         "followup_topics": followup_topics,
+        "strengths": list(performance.get("strengths") or []),
+        "weaknesses": list(performance.get("weaknesses") or []),
+        "benchmark_insights": insights,
+        "improvement_actions": list(performance.get("improvement_actions") or []),
     }
 
 
 # 为低表现视频生成“哪里弱”和“下一步怎么改”的分析结果。
 def build_low_performance_analysis(resolved: dict, performance: dict, optimize_result: dict, topic_result: dict) -> dict:
     next_topics = normalize_analysis_topics(topic_result, resolved.get("title", ""), limit=3)
+    insights = _performance_benchmark_insights(performance)
+    analysis_points: list[str] = []
+    for item in performance.get("weaknesses") or performance.get("key_findings") or performance.get("reasons") or []:
+        text = str(item or "").strip()
+        if text and text not in analysis_points:
+            analysis_points.append(text)
+    for item in insights.get("title_gap") or []:
+        text = str(item or "").strip()
+        if text and text not in analysis_points:
+            analysis_points.append(f"标题层面：{text}")
+    for item in insights.get("what_good_looks_like") or []:
+        text = str(item or "").strip()
+        if text and text not in analysis_points:
+            analysis_points.append(f"同方向标杆：{text}")
+    diagnosis = str(optimize_result.get("diagnosis") or "").strip()
+    if diagnosis and diagnosis not in analysis_points:
+        analysis_points.append(diagnosis)
+    improvement_actions = [str(item or "").strip() for item in (performance.get("improvement_actions") or []) if str(item or "").strip()]
+    content_suggestions = list(dict.fromkeys(improvement_actions + list(optimize_result.get("content_suggestions", []) or [])))[:5]
     return {
-        "analysis_points": performance["reasons"] + [optimize_result.get("diagnosis", "")],
+        "analysis_points": analysis_points,
         "next_topics": next_topics,
         "title_suggestions": optimize_result.get("optimized_titles", [])[:2],
         "cover_suggestion": optimize_result.get("cover_suggestion", ""),
-        "content_suggestions": optimize_result.get("content_suggestions", [])[:5],
+        "content_suggestions": content_suggestions,
+        "strengths": list(performance.get("strengths") or []),
+        "weaknesses": list(performance.get("weaknesses") or []),
+        "benchmark_insights": insights,
+        "improvement_actions": improvement_actions,
     }
 
 

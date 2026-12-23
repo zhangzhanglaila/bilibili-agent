@@ -1930,12 +1930,14 @@ def build_default_analysis_payload(
     return analysis_payload
 
 
-# 规范化视频分析模块的表现判断结果 payload。
-def normalize_module_performance_payload(performance: object, resolved: dict) -> dict:
-    baseline = classify_video_performance(resolved)
+# 规范化视频分析模块的表现判断结果 payload。优先保留与同方向对标样本的分位诊断结果。
+def normalize_module_performance_payload(performance: object, resolved: dict, peers: object = None) -> dict:
+    peer_source = collect_diagnosis_peers(peers) if peers is not None else []
+    baseline = classify_video_performance(resolved, peers=peer_source)
     if not isinstance(performance, dict):
         return baseline
 
+    diagnosis_type = str(baseline.get("diagnosis_type") or "absolute_fallback")
     normalized = normalize_performance_payload(performance)
     normalized_reasons = merge_text_lists(normalized.get("reasons"), baseline.get("reasons"), limit=8)
     normalized_summary = normalize_text_value(normalized.get("summary")) or normalize_text_value(baseline.get("summary"))
@@ -1946,7 +1948,20 @@ def normalize_module_performance_payload(performance: object, resolved: dict) ->
         and not normalize_text_list(normalized.get("reasons"))
         and not normalize_text_value(normalized.get("summary"))
     )
-    if is_default_pending or bool(normalized.get("is_hot")) != bool(baseline.get("is_hot")):
+    verdict_flips = bool(normalized.get("is_hot")) != bool(baseline.get("is_hot"))
+
+    if diagnosis_type == "peer_relative":
+        # 有同方向对标数据时，爆款/低表现判断与得分以相对分位诊断为准，LLM 只补充文字建议。
+        is_hot = bool(baseline.get("is_hot"))
+        result = dict(baseline)
+        result["is_hot"] = is_hot
+        result["label"] = "热门爆款" if is_hot else "播放偏低"
+        result["score"] = uplift_performance_score(baseline.get("score"), is_hot)
+        result["reasons"] = merge_text_lists(performance.get("reasons"), baseline.get("reasons"), limit=8)
+        result["summary"] = normalize_text_value(performance.get("summary")) or baseline.get("summary", "")
+        return result
+
+    if is_default_pending or verdict_flips:
         trusted = dict(baseline)
         trusted["reasons"] = normalized_reasons
         trusted["summary"] = normalized_summary or baseline.get("summary", "")
@@ -1956,6 +1971,9 @@ def normalize_module_performance_payload(performance: object, resolved: dict) ->
     normalized["reasons"] = normalized_reasons
     normalized["summary"] = normalized_summary
     normalized["label"] = normalized_label
+    for key in ("diagnosis_type", "peer_count", "metrics", "strengths", "weaknesses", "benchmark_insights", "improvement_actions", "key_findings"):
+        if key not in normalized and key in baseline:
+            normalized[key] = baseline[key]
     return normalized
 
 
@@ -2132,6 +2150,17 @@ def normalize_module_analysis_payload(
             defaults.get("next_topics"),
             limit=3,
         )
+    # 把基于同方向对标样本的结构化诊断挂到 analysis 上，供前端直接展示分位对比与改进动作。
+    normalized_analysis["diagnosis"] = {
+        "diagnosis_type": str(performance.get("diagnosis_type") or "absolute_fallback"),
+        "peer_count": safe_int(performance.get("peer_count")),
+        "weighted_percentile": float(performance.get("weighted_percentile") or 0.0),
+        "metrics": list(performance.get("metrics") or []),
+        "strengths": list(performance.get("strengths") or []),
+        "weaknesses": list(performance.get("weaknesses") or []),
+        "benchmark_insights": performance.get("benchmark_insights") if isinstance(performance.get("benchmark_insights"), dict) else {},
+        "improvement_actions": list(performance.get("improvement_actions") or []),
+    }
     return normalized_analysis
 
 

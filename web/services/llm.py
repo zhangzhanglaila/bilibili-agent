@@ -515,7 +515,8 @@ def run_llm_module_analyze_fast(
     retrieval_context = json.dumps(retrieval_result, ensure_ascii=False)
 
     # 2. 构造单次 LLM 调用所需的完整 prompt
-    baseline_performance = exports.classify_video_performance(resolved)
+    # 先基于同方向对标样本做相对分位诊断，作为 LLM 的事实基线，避免模型凭空猜测。
+    baseline_performance = exports.classify_video_performance(resolved, peers=market_snapshot)
     sample_count = safe_int(market_snapshot.get("source_count"))
     has_peer_data = sample_count > 0 and any([
         (market_snapshot.get("peer_samples") or []),
@@ -532,19 +533,19 @@ def run_llm_module_analyze_fast(
         f"规则基线判断：{json.dumps(baseline_performance, ensure_ascii=False)}\n\n",
         "核心要求：\n",
         "1. resolved 直接复用，不要改 BV、标题、播放量。\n",
-        "2. performance 包含 label, is_hot, score, reasons, summary。\n",
+        "2. performance 包含 label, is_hot, score, reasons, summary；reasons 必须引用规则基线诊断 metrics 中的真实数字与同方向对标中位数，不要编造数据。\n",
         "3. topic_result.ideas 输出 3 个新选题（topic, reason, video_type, keywords），不要提问句。\n",
-        "4. optimize_result 输出 diagnosis, optimized_titles(2个), cover_suggestion, content_suggestions。\n",
-        "5. is_hot=true 时 copy_result 返回 null，analysis 输出 analysis_points 和 followup_topics。\n",
-        "6. is_hot=false 时 copy_result 输出一版新标题（陈述/叙事型，不要提问句），analysis 输出 analysis_points, next_topics, title_suggestions, cover_suggestion。\n",
+        "4. optimize_result 输出 diagnosis, optimized_titles(2个), cover_suggestion, content_suggestions；每条建议要对应规则基线 improvement_actions 中的具体短板。\n",
+        "5. is_hot=true 时 copy_result 返回 null，analysis 输出 analysis_points 和 followup_topics；analysis_points 必须说明具体是哪些指标（播放/点赞率/收藏率/评论率/投币率/转发率）相对同方向对标领先，以及标题做对了什么。\n",
+        "6. is_hot=false 时 copy_result 输出一版新标题（陈述/叙事型，不要提问句），analysis 输出 analysis_points, next_topics, title_suggestions, cover_suggestion；analysis_points 必须指出具体落后的指标与同方向标杆视频好在哪里。\n",
     ]
     if has_peer_data:
         user_prompt_parts.extend([
             "7. 基于 peer_samples 做 benchmark_analysis，输出 common_title_formulas, common_rhythm_formulas, common_structure_formulas。\n",
             "8. analysis 必须包含 benchmark_analysis, remake_script_structure, advanced_title_sets, cover_plan, tag_strategy, publish_strategy, reusable_hit_points。\n",
-            "9. advanced_title_sets 输出 short_titles/long_titles/conflict_titles 各 3 个。\n",
+            "9. advanced_title_sets 输出 short_titles/long_titles/conflict_titles 各 3 个，并参考 baseline_performance.benchmark_insights.title_gap 与 top_peers 的标题特征。\n",
             "10. cover_plan 输出 copy_lines, layout_advice, color_scheme, highlight_elements。\n",
-            "11. publish_strategy 输出 best_publish_windows, should_ask_for_coin, coin_call_to_action, suggested_comment_guides。\n",
+            "11. publish_strategy 输出 best_publish_windows, should_ask_for_coin, coin_call_to_action, suggested_comment_guides；should_ask_for_coin 依据投币率短板/优势判断。\n",
         ])
     else:
         user_prompt_parts.append(
@@ -653,7 +654,7 @@ def get_video_analyze_agent() -> LLMWorkspaceAgent:
 def finalize_module_analyze_result(result: dict, resolved: dict, market_snapshot: dict) -> dict:
     payload = dict(result or {})
     payload["resolved"] = resolved
-    performance = normalize_module_performance_payload(payload.get("performance"), resolved)
+    performance = normalize_module_performance_payload(payload.get("performance"), resolved, peers=market_snapshot)
     payload["performance"] = performance
     topic_result = payload.get("topic_result") if isinstance(payload.get("topic_result"), dict) else {"ideas": []}
     payload["topic_result"] = topic_result
@@ -1255,7 +1256,7 @@ def execute_module_analyze_request(data: dict, progress_callback=None) -> dict:
         up_ids=resolved.get("up_ids"),
         seed_topic=resolved.get("topic"),
     )
-    performance = exports.classify_video_performance(resolved)
+    performance = exports.classify_video_performance(resolved, peers=topic_result.get("videos") or [])
 
     copy_result = None
     optimize_result: dict = {}

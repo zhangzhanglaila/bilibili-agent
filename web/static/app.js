@@ -1562,6 +1562,42 @@ function optimizeSection(titleSuggestions = [], coverSuggestion = '', contentSug
   `;
 }
 
+// 渲染同方向对标诊断区块：分位指标对比、优势短板、同方向标杆视频与可执行改进动作。
+function diagnosisSection(perf = {}, analysis = {}) {
+  const diag = analysis.diagnosis || {};
+  const metrics = Array.isArray(diag.metrics) ? diag.metrics : (Array.isArray(perf.metrics) ? perf.metrics : []);
+  if (!metrics.length && !(diag.benchmark_insights || {}).top_peers) return '';
+  const insights = diag.benchmark_insights || {};
+  const topPeers = Array.isArray(insights.top_peers) ? insights.top_peers : [];
+  const weaknesses = Array.isArray(diag.weaknesses) ? diag.weaknesses.filter(Boolean) : [];
+  const strengths = Array.isArray(diag.strengths) ? diag.strengths.filter(Boolean) : [];
+  const actions = Array.isArray(diag.improvement_actions) ? diag.improvement_actions.filter(Boolean) : (Array.isArray(perf.improvement_actions) ? perf.improvement_actions : []);
+  const isRelative = (diag.diagnosis_type || perf.diagnosis_type) === 'peer_relative';
+  const statusLabel = status => status === 'strength' ? '优势' : status === 'weakness' ? '短板' : '接近中位';
+  const statusClass = status => status === 'strength' ? 'type-badge' : status === 'weakness' ? 'type-badge type-badge--danger' : 'type-badge';
+  const peerCount = Number(diag.peer_count || perf.peer_count || insights.peer_count || 0);
+  return `
+    <section class="copy-block" id="videoDiagnosisSection">
+      <div class="block-title"><div><h4>同方向对标诊断</h4><p>${isRelative ? `与 ${peerCount} 条同方向对标样本逐项分位对比，给出真正拉开差距的指标。` : '暂未获取足够同方向对标样本，以下为基于当前视频绝对指标的判断。'}</p></div></div>
+      ${metrics.length ? `<div class="summary-strip summary-strip--metrics">${metrics.map(item => `
+        <div class="stat-card" title="${escapeHtml(item.gap_text || '')}">
+          <h4>${escapeHtml(item.label || item.key || '')} <span class="${statusClass(item.status)}">${escapeHtml(statusLabel(item.status))}</span></h4>
+          <span class="stat-card__value">${escapeHtml(item.display || '')}</span>
+          <p>同方向中位 ${escapeHtml(item.peer_median_display || '-')} · 前10% ${escapeHtml(item.peer_top_display || '-')}</p>
+        </div>
+      `).join('')}</div>` : ''}
+      ${weaknesses.length ? `<article class="copy-card"><div class="card-head"><div><div class="meta-line">真正差在哪里</div><h4>短板指标</h4></div></div>${bulletList(weaknesses)}</article>` : ''}
+      ${strengths.length ? `<article class="copy-card"><div class="card-head"><div><div class="meta-line">真正强在哪里</div><h4>优势指标</h4></div></div>${bulletList(strengths)}</article>` : ''}
+      ${topPeers.length ? `<article class="copy-card"><div class="card-head"><div><div class="meta-line">同方向好视频好在哪里</div><h4>标杆样本</h4></div></div>
+        <div class="analysis-list">${topPeers.map(peer => `
+          <article class="analysis-item"><span class="analysis-item__dot"></span><p>${peer.url ? `<a href="${escapeHtml(peer.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(peer.title || '对标视频')}</a>` : escapeHtml(peer.title || '对标视频')}${peer.author ? `（${escapeHtml(peer.author)}）` : ''}：${escapeHtml(peer.why_better || '')}</p></article>
+        `).join('')}</div>
+      </article>` : ''}
+      ${actions.length ? `<article class="copy-card"><div class="card-head"><div><div class="meta-line">怎么改</div><h4>可执行改进动作</h4></div></div>${bulletList(actions)}</article>` : ''}
+    </section>
+  `;
+}
+
 // 组装视频分析模块的完整结果视图。
 function videoResult(data) {
   const resolved = data.resolved || state.videoResolved || {};
@@ -1581,6 +1617,7 @@ function videoResult(data) {
         <div class="performance-hero__side"><span class="performance-badge">${perf.is_hot ? '更像爆款' : '播放偏低'}</span><span class="performance-score">得分 ${escapeHtml(String(perf.score ?? 0))}</span></div>
       </section>
       <section class="copy-block" id="videoCoreInfoSection"><div class="block-title"><div><h4>当前视频核心信息</h4><p>以下数据来自当前视频链接自动解析结果。</p></div></div>${videoMetrics(resolved)}</section>
+      ${diagnosisSection(perf, analysis)}
       <section class="copy-block" id="videoReasonSection">
         <div class="block-title"><div><h4>${perf.is_hot ? '为什么这条视频容易火' : '为什么这条视频目前表现偏弱'}</h4><p>${perf.is_hot ? '从标题、互动率和赛道匹配度拆解原因。' : '先找出当前短板，再决定后续优化动作。'}</p></div></div>
         ${bulletList(points)}
