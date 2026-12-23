@@ -192,11 +192,12 @@ class VideoAnalysisRuleTests(unittest.TestCase):
         queries = build_video_benchmark_queries(resolved)
         query_text = build_reference_query_text(resolved)
 
+        # 方向词必须来自视频本身（标题/标签/分区），不再依赖写死的赛道词表
         self.assertIn("赶海", profile["terms"])
-        self.assertIn("海鲜收获", profile["terms"])
-        self.assertTrue(any("法国" in term or "海外赶海" in term for term in profile["terms"]))
-        self.assertTrue(any("赶海" in query and "海鲜收获" in query for query in queries))
-        self.assertTrue(any("法国" in query or "海外赶海" in query for query in queries))
+        self.assertIn("法国", profile["terms"])
+        self.assertIn("蜘蛛蟹", profile["terms"])
+        self.assertTrue(any("赶海" in query and "蜘蛛蟹" in query for query in queries))
+        self.assertTrue(any("法国" in query for query in queries))
         self.assertEqual(query_text.count("田园美食"), 1)
 
     def test_build_video_benchmark_profile_extracts_narrative_conflict_terms(self) -> None:

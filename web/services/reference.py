@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 from web.services.content import *
+from web.services.reference_ranking import (
+    evaluate_candidate,
+    extract_noun_phrases,
+    extract_terms as extract_generic_terms,
+    target_terms as ranking_target_terms,
+)
 
 
 def app_exports():
@@ -60,66 +66,13 @@ def append_benchmark_term(terms: list[str], value: object, limit: int = 8) -> No
         del terms[limit:]
 
 
-# 从文本中提取海外参考地名词（国家/地区名称），用于跨地域内容参考识别。
-def extract_geo_reference_terms(text: str) -> list[str]:
-    terms: list[str] = []
-    source_text = str(text or "")
-    for token in OVERSEAS_REFERENCE_LOCATION_TERMS:
-        if token in source_text:
-            append_benchmark_term(terms, token, limit=4)
-    for match in re.findall(r"([\u4e00-\u9fff]{2,4})(?:赶海|海边|海鲜|低潮|退潮)", source_text):
-        if match in {"田园美食", "海鲜收获", "赶海收获", "生活记录"}:
-            continue
-        append_benchmark_term(terms, match, limit=4)
-    return terms[:4]
-
-
-# 从文本中提取赶海相关词汇，用于识别赶海类内容参考。
-def extract_sea_harvest_reference_terms(text: str) -> list[str]:
-    terms: list[str] = []
-    source_text = str(text or "")
-    for token in ("赶海", "海鲜", "海鲜收获"):
-        append_benchmark_term(terms, token)
-    geo_terms = extract_geo_reference_terms(source_text)
-    for token in geo_terms:
-        append_benchmark_term(terms, token)
-        if token in OVERSEAS_REFERENCE_LOCATION_TERMS:
-            append_benchmark_term(terms, "海外赶海")
-    for token in SEA_HARVEST_TARGET_KEYWORDS:
-        if token in source_text:
-            append_benchmark_term(terms, token)
-    for match in re.findall(r"(?:海参|章鱼|八爪鱼|[\u4e00-\u9fff]{1,4}[蟹虾鱼贝蛤螺蚝鲍])", source_text):
-        append_benchmark_term(terms, match)
-    if "繁殖" in source_text:
-        append_benchmark_term(terms, "繁殖潮")
-    return terms[:8]
-
-
-# 从文本中提取叙事参考关键词（网暴/跟踪/反转等），用于争议性内容识别。
-def extract_narrative_reference_terms(text: str) -> list[str]:
-    terms: list[str] = []
-    source_text = str(text or "")
-    if "网络" in source_text and "喷子" in source_text:
-        append_benchmark_term(terms, "网络喷子")
-    if "线下" in source_text and "见面" in source_text:
-        append_benchmark_term(terms, "线下见面")
-    for token in NARRATIVE_REFERENCE_KEYWORDS:
-        if token in source_text:
-            append_benchmark_term(terms, token)
-    return terms[:8]
-
-
 # 根据查询文本和已解析的视频信息构建参考匹配关键词列表。
 def build_reference_match_terms(query_text: str = "", resolved: dict | None = None) -> list[str]:
     terms: list[str] = []
-    if isinstance(resolved, dict):
-        profile = build_video_benchmark_profile(resolved)
-        append_benchmark_term(terms, profile.get("lane_label"), limit=24)
-        for term in profile.get("terms") or []:
-            append_benchmark_term(terms, term, limit=24)
-    for term in extract_reference_terms(query_text):
+    for term in ranking_target_terms(resolved, query_text):
         append_benchmark_term(terms, term, limit=24)
     return terms[:24]
+
 
 # 将 VideoMetrics 对象或同结构对象展开为普通字典。
 def serialize_video_metric(video_metric: object) -> dict:
@@ -156,12 +109,13 @@ def build_market_snapshot(
     include_partition_samples: bool = True,
     include_peer_samples: bool = True,
 ) -> dict:
+    exports = app_exports()
     normalized_partition = CONFIG.normalize_partition(partition_name)
     partition_label = PARTITION_LABELS.get(normalized_partition, normalized_partition)
 
     def fetch_hot_board() -> list[dict]:
         try:
-            return [serialize_video_metric(item) for item in RAW_TOPIC_AGENT.fetch_hot_videos()[:6]]
+            return [exports.serialize_video_metric(item) for item in RAW_TOPIC_AGENT.fetch_hot_videos()[:6]]
         except Exception:
             return []
 
@@ -169,7 +123,7 @@ def build_market_snapshot(
         try:
             return [
                 {
-                    **serialize_video_metric(item),
+                    **exports.serialize_video_metric(item),
                     "partition": normalized_partition,
                     "partition_label": partition_label,
                 }
@@ -182,7 +136,7 @@ def build_market_snapshot(
         try:
             return [
                 {
-                    **serialize_video_metric(item),
+                    **exports.serialize_video_metric(item),
                     "partition": normalized_partition,
                     "partition_label": partition_label,
                 }
@@ -237,20 +191,15 @@ def build_empty_market_snapshot(partition_name: str) -> dict:
 
 
 # 为视频分析模块归纳方向词、检索词和更可靠的对标分区。
+# 说明：不再使用任何写死的赛道词表 / 题材模板，全部从当前视频的标题、话题、标签中动态提取：
+#   * 方向词（terms）= 词性筛选后的实词 + 相邻名词短语（如「网络喷子」「蜘蛛蟹繁殖」）
+#   * 检索词（queries）= 方向词的不同组合，优先包含「分区/分区名 + 核心词」「核心词 + 核心词」
 def build_video_benchmark_profile(resolved: dict) -> dict:
     partition_label = str(resolved.get("partition_label") or "").strip()
     tname = str(resolved.get("tname") or "").strip()
     title = str(resolved.get("title") or "").strip()
     topic = str(resolved.get("topic") or "").strip()
     raw_keywords = extract_video_keywords(resolved.get("keywords"))
-    keywords = [keyword for keyword in raw_keywords if keyword not in VIDEO_BENCHMARK_WEAK_TERMS]
-    title_terms = [
-        term
-        for term in extract_reference_terms(" ".join([title, topic]))
-        if term not in VIDEO_BENCHMARK_QUERY_STOPWORDS and term not in VIDEO_BENCHMARK_WEAK_TERMS
-    ]
-    series_terms = extract_series_reference_terms(" ".join([title, topic]))
-    latin_phrases = extract_latin_reference_phrases(" ".join([title, topic]))
     combined_text = " ".join([title, topic, tname, partition_label, *raw_keywords])
     effective_partition = str(resolved.get("partition") or "").strip()
     lane_label = tname or partition_label
@@ -259,68 +208,63 @@ def build_video_benchmark_profile(resolved: dict) -> dict:
         effective_partition = "ent"
         lane_label = "音乐"
         query_lane_label = "音乐"
-        if "钢琴" in combined_text and "钢琴" not in keywords:
-            keywords.insert(0, "钢琴")
+        if "钢琴" in combined_text and "钢琴" not in raw_keywords:
+            raw_keywords = ["钢琴", *raw_keywords]
 
+    # 1) 从标题+话题中抽取名词短语与实词（数据驱动，不依赖赛道词表）
+    title_topic_text = " ".join([title, topic])
+    phrase_terms = extract_noun_phrases(title_topic_text)
+    generic_terms = extract_generic_terms(title_topic_text)
+    # 2) 标签里直接给出的关键词优先级最高
+    keyword_terms: list[str] = []
+    for keyword in raw_keywords:
+        for term in extract_generic_terms(keyword):
+            if term not in keyword_terms:
+                keyword_terms.append(term)
+    # 3) 一句带空格的中文标题（如《离 家 的 诱 惑》）在分词后会被拆散，这里保留去空格后的整体短语
+    compact_title = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", title)
+    compact_terms = extract_generic_terms(compact_title)
+    latin_phrases = extract_latin_reference_phrases(title_topic_text)
+    series_terms = extract_series_reference_terms(title_topic_text)
+
+    # 组装方向词：lane + 名词短语 + 标签关键词 + 标题主词
     terms: list[str] = []
     append_benchmark_term(terms, query_lane_label)
-    short_keywords = [keyword for keyword in keywords if 2 <= len(keyword) <= 10]
-    sea_harvest_terms = any(token in combined_text for token in SEA_HARVEST_KEYWORDS)
-    narrative_terms = extract_narrative_reference_terms(combined_text)
-    if sea_harvest_terms:
-        for term in extract_sea_harvest_reference_terms(combined_text):
+    for group in (phrase_terms, keyword_terms, compact_terms, generic_terms, series_terms, latin_phrases):
+        for term in group:
             append_benchmark_term(terms, term)
-    else:
-        for term in narrative_terms:
-            append_benchmark_term(terms, term)
-    for term in series_terms + short_keywords + latin_phrases + title_terms + keywords:
-        append_benchmark_term(terms, term)
+            if len(terms) >= 8:
+                break
         if len(terms) >= 8:
             break
+    # 把空泛词（生活/记录/日常等）从方向词里剔除，避免挤占真正有区分度的词。
+    core_filtered = [term for term in terms if term not in VIDEO_BENCHMARK_WEAK_TERMS and term not in VIDEO_BENCHMARK_QUERY_STOPWORDS]
+    if len(core_filtered) >= 2:
+        terms = core_filtered
+    # 若标题里带问句/策略词，用户可能只输入了问题描述，此时把问题中去掉策略词后的主体当方向词
+    if len(terms) <= 1 and title:
+        subject = re.sub(r"([？?].*|怎么.*|如何.*|为什么.*|哪.*|先.*|第.条.*)$", "", title).strip(" ，,。")
+        append_benchmark_term(terms, subject[:12])
 
+    # 4) 构造检索词：核心词两两组合 + 分区引导 + 标题前缀
+    core_terms = [term for term in terms if term and term != query_lane_label]
     queries: list[str] = []
     seen_queries: set[str] = set()
-    geo_terms = extract_geo_reference_terms(combined_text)
-    sea_terms = [term for term in terms if term in extract_sea_harvest_reference_terms(combined_text)]
-    if sea_harvest_terms:
-        append_benchmark_query(queries, seen_queries, [query_lane_label, "赶海", "海鲜收获"])
-        if any(term in OVERSEAS_REFERENCE_LOCATION_TERMS for term in geo_terms):
-            append_benchmark_query(queries, seen_queries, ["海外赶海", "海鲜收获"])
-        if geo_terms:
-            append_benchmark_query(
-                queries,
-                seen_queries,
-                [
-                    geo_terms[0],
-                    "赶海",
-                    next(
-                        (
-                            term
-                            for term in sea_terms
-                            if term not in {"赶海", "海鲜", "海鲜收获", "海外赶海", *geo_terms}
-                        ),
-                        "海鲜",
-                    ),
-                ],
-            )
-        append_benchmark_query(queries, seen_queries, ["赶海", "海鲜", next((term for term in sea_terms if term not in {"赶海", "海鲜", "海鲜收获", "海外赶海"}), "收获")])
-    elif narrative_terms:
-        if "网络喷子" in narrative_terms:
-            append_benchmark_query(queries, seen_queries, ["网络喷子", "人性"])
-            append_benchmark_query(queries, seen_queries, ["网络喷子", "线下见面"])
-        append_benchmark_query(queries, seen_queries, narrative_terms[:3])
     if latin_phrases:
         append_benchmark_query(queries, seen_queries, [query_lane_label, latin_phrases[0]])
-        if short_keywords:
-            append_benchmark_query(queries, seen_queries, [short_keywords[0], latin_phrases[0]])
-        if series_terms:
-            append_benchmark_query(queries, seen_queries, [series_terms[0], latin_phrases[0]])
+        if core_terms:
+            append_benchmark_query(queries, seen_queries, [core_terms[0], latin_phrases[0]])
+    if phrase_terms:
+        append_benchmark_query(queries, seen_queries, phrase_terms[:2])
+        if len(phrase_terms) >= 3:
+            append_benchmark_query(queries, seen_queries, phrase_terms[:3])
+    if core_terms:
+        append_benchmark_query(queries, seen_queries, [query_lane_label, *core_terms[:2]])
+        append_benchmark_query(queries, seen_queries, core_terms[:3])
+        if len(core_terms) >= 4:
+            append_benchmark_query(queries, seen_queries, core_terms[2:5])
     if series_terms:
-        append_benchmark_query(queries, seen_queries, [series_terms[0], query_lane_label or terms[0] if terms else ""])
-        append_benchmark_query(queries, seen_queries, [series_terms[0]])
-    append_benchmark_query(queries, seen_queries, [query_lane_label, *terms[1:3]])
-    append_benchmark_query(queries, seen_queries, terms[:3])
-    append_benchmark_query(queries, seen_queries, terms[:2])
+        append_benchmark_query(queries, seen_queries, [series_terms[0], *core_terms[:1]])
     if title:
         append_benchmark_query(queries, seen_queries, [title[:32]])
     if not queries:
@@ -347,6 +291,7 @@ def fetch_hot_peer_samples_with_relaxed_backfill(
     exclude_bvid: str,
     limit: int,
 ) -> list[dict]:
+    exports = app_exports()
     normalized_queries = [str(query or "").strip() for query in queries if str(query or "").strip()]
     if not normalized_queries:
         return []
@@ -380,7 +325,7 @@ def fetch_hot_peer_samples_with_relaxed_backfill(
     except Exception:
         strict_samples = []
     try:
-        extend([serialize_video_metric(item) for item in strict_samples])
+        extend([exports.serialize_video_metric(item) for item in strict_samples])
     except Exception:
         pass
     if len(candidates) >= limit:
@@ -398,7 +343,7 @@ def fetch_hot_peer_samples_with_relaxed_backfill(
     except Exception:
         relaxed_samples = []
     try:
-        extend([serialize_video_metric(item) for item in relaxed_samples])
+        extend([exports.serialize_video_metric(item) for item in relaxed_samples])
     except Exception:
         pass
     return candidates[:limit]
@@ -550,39 +495,15 @@ def extract_series_reference_terms(text: str) -> list[str]:
 
 
 # 判断原标题是否真的带有内容语义，而不是抽象情绪句或短梗。
+# 说明：不再依赖写死的题材词表，改为判断「标题本身能否抽出至少一个有效实词/名词短语」。
 def has_semantic_reference_title(title: str, keywords: list[str] | None = None) -> bool:
     clean_title = normalize_reference_text(title)
     if not clean_title:
         return False
-
     keyword_list = extract_video_keywords(keywords)
     if keyword_list and any(keyword.lower() in clean_title for keyword in keyword_list):
         return True
-
-    semantic_tokens = [
-        "舞蹈",
-        "卡点",
-        "变速",
-        "颜值",
-        "美女",
-        "身材",
-        "穿搭",
-        "约会",
-        "异地恋",
-        "vlog",
-        "教程",
-        "赶海",
-        "海货",
-        "海鲜",
-        "潮水",
-        "蛤",
-        "蛏",
-        "海螺",
-        "螃蟹",
-    ]
-    if any(token in clean_title for token in semantic_tokens):
-        return True
-    return False
+    return bool(extract_generic_terms(title))
 
 
 # 判断当前视频是否已经拿到了足够明确的内容语义，可对参考视频启用严格相关性过滤。
@@ -1044,6 +965,10 @@ def enrich_reference_video_for_display(item: dict, require_semantics: bool = Fal
     detail = app_exports().fetch_reference_video_detail(enriched.get("bvid", ""), enriched.get("url", ""))
     if not detail:
         return enriched
+    # 公开接口对已失效/不存在的视频会返回统一的占位标题，这类详情不能覆盖真实候选信息。
+    detail_title = normalize_text_value(detail.get("title"))
+    if "视频去哪了" in detail_title or "稿件不可见" in detail_title or "已失效" in detail_title:
+        return enriched
 
     for key in (
         "title",
@@ -1083,81 +1008,7 @@ def has_complete_reference_display_metrics(item: dict) -> bool:
 
 # 为参考视频构造排序键，综合相关性、播放量和互动质量排序。
 def build_reference_rank_entry(item: dict, query_text: str = "", resolved: dict | None = None) -> tuple[tuple, dict]:
-    normalized_semantic_text = build_reference_semantic_text(item)
-    title_terms = set(extract_reference_terms(item.get("title", "")))
-    semantic_terms = set(extract_reference_terms(normalized_semantic_text))
-    query_terms = build_reference_match_terms(query_text=query_text, resolved=resolved)
-    matched_terms: list[str] = []
-
-    for term in query_terms:
-        if term in title_terms or term in semantic_terms or term in normalized_semantic_text:
-            matched_terms.append(term)
-
-    resolved = resolved or {}
-    benchmark_profile = build_video_benchmark_profile(resolved) if resolved else {}
-    lane_terms = set(extract_reference_terms(str(benchmark_profile.get("lane_label") or "")))
-    target_keywords = extract_video_keywords(resolved.get("keywords"))
-    target_keyword_terms = build_reference_match_terms(" ".join(target_keywords))
-    matched_keywords = [
-        term
-        for term in target_keyword_terms
-        if term in title_terms or term in semantic_terms or term in normalized_semantic_text
-    ]
-    core_matched_terms = [term for term in matched_terms if term not in lane_terms]
-    overlap_score = sum(len(term) * len(term) for term in core_matched_terms)
-    strong_match_count = sum(1 for term in core_matched_terms if len(term) >= 3)
-    same_up = 1 if safe_int(item.get("mid")) and safe_int(item.get("mid")) == safe_int(resolved.get("mid")) else 0
-    same_author = 1 if (item.get("author") or "").strip() == (resolved.get("up_name") or "").strip() else 0
-    target_partition = str(resolved.get("partition") or "").strip()
-    item_partition = str(item.get("partition") or "").strip()
-    same_partition = 1 if target_partition and item_partition and item_partition == target_partition else 0
-    source = item.get("source", "")
-    source_priority = 0
-    if "当前视频相关推荐" in source:
-        source_priority = 4
-    elif "相关搜索" in source:
-        source_priority = 3
-    elif "同类UP" in source:
-        source_priority = 2
-    elif same_up or same_author:
-        source_priority = 1
-    elif "分区" in source:
-        source_priority = 0
-    elif "热榜" in source:
-        source_priority = -1
-
-    strict_signal = has_strict_reference_signal(resolved, query_text)
-    broad_life_story = target_partition == "life" and not normalize_benchmark_term(benchmark_profile.get("lane_label"))
-    partition_aligned = (
-        not strict_signal
-        or not target_partition
-        or not item_partition
-        or same_partition == 1
-        or (broad_life_story and (len(core_matched_terms) >= 2 or len(matched_keywords) >= 2))
-    )
-    semantic_aligned = bool(matched_keywords) or len(core_matched_terms) >= 2 or (strong_match_count >= 1 and len(core_matched_terms) >= 1)
-    is_related = (semantic_aligned and partition_aligned) or bool(same_up) or bool(same_author)
-    rank_key = (
-        1 if is_related else 0,
-        same_up,
-        same_author,
-        source_priority,
-        len(matched_keywords),
-        strong_match_count,
-        overlap_score,
-        same_partition,
-        float(item.get("like_rate") or 0.0),
-        safe_int(item.get("view")),
-        -(float(item.get("competition_score") or 0.0)),
-        item.get("title", ""),
-    )
-    return rank_key, {
-        "is_related": is_related,
-        "matched_terms": matched_terms,
-        "matched_keywords": matched_keywords,
-        "same_partition": same_partition,
-        "source_priority": source_priority,
-    }
+    return evaluate_candidate(item, query_text=query_text, resolved=resolved)
 
 
 # 为参考视频生成去重标识，避免同一条视频经不同来源重复出现在前端。
