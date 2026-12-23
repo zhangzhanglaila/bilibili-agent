@@ -132,3 +132,48 @@ class DiagnosisTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnalysisDefaultsTests(unittest.TestCase):
+    def test_finalized_analysis_uses_peer_data_instead_of_templates(self) -> None:
+        from web.services.reference import normalize_module_analysis_payload
+
+        resolved = {
+            "bv_id": "BV1target0001",
+            "url": "https://www.bilibili.com/video/BV1target0001",
+            "title": "法国赶海遇蜘蛛蟹，徒手抓了十几只回家",
+            "topic": "赶海收获记录",
+            "partition": "life",
+            "partition_label": "生活",
+            "keywords": ["法国", "赶海", "蜘蛛蟹"],
+            "stats": {"view": 12000, "like": 240, "coin": 30, "favorite": 80, "reply": 12, "share": 5},
+        }
+        peers = [
+            _peer("BV1peer00001", "法国赶海蜘蛛蟹收获满满", 300000, 18000, 5000, 800, 200, 900),
+            _peer("BV1peer00002", "赶海遇到蜘蛛蟹，徒手抓了十几只", 150000, 9000, 2000, 400, 100, 500),
+            _peer("BV1peer00003", "法国海边赶海捡海鲜", 80000, 4000, 900, 150, 40, 200),
+        ]
+        for peer in peers:
+            peer["duration"] = 180
+            peer["like_rate"] = peer["like"] / peer["view"]
+        performance = build_video_diagnosis(resolved, peers)
+        reference_videos = [{"title": peer["title"], "url": peer["url"], "duration": 180} for peer in peers]
+
+        analysis = normalize_module_analysis_payload(
+            {},
+            resolved=resolved,
+            performance=performance,
+            topic_result={"ideas": []},
+            optimize_result={},
+            reference_videos=reference_videos,
+        )
+
+        formulas = analysis["benchmark_analysis"]["common_title_formulas"]
+        self.assertTrue(formulas)
+        self.assertTrue(any("同方向 3 条高表现标题" in item for item in formulas))
+        rhythm = analysis["benchmark_analysis"]["common_rhythm_formulas"]
+        self.assertTrue(any("平均时长约 180 秒" in item for item in rhythm))
+        self.assertTrue(any("播放量" in item for item in analysis["analysis_points"]))
+        self.assertTrue(any("播放" in item for item in analysis["content_suggestions"]))
+        # 不再出现写死的分区模板话术
+        self.assertFalse(any("前 3 秒先抛结论" in item or "工作日 19:00-22:00" in item for item in analysis["analysis_points"] + analysis["content_suggestions"]))

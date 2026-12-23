@@ -1515,192 +1515,69 @@ def build_module_analyze_reference_videos(
     return result
 
 
-# 从视频标题推断其标题公式类型（如"对比类"、"数字类"等）。
-def infer_title_formula(title: str) -> str:
-    text = normalize_text_value(title)
-    if not text:
-        return "具体场景 + 明确结果"
-    if any(token in text for token in ("本来", "结果", "却", "居然", "反而", "不是", "别再", "翻车", "崩溃")):
-        return "反差冲突 + 结果落点"
-    if any(token in text for token in ("第一次", "终于", "这次", "今天", "刚刚", "昨晚")):
-        return "时间场景 + 真实经历"
-    if re.search(r"\d", text):
-        return "数字信息 + 具体对象 + 结果承诺"
-    if any(token in text for token in ("情侣", "异地恋", "约会", "日常", "vlog", "情绪", "见面")):
-        return "人物关系 + 场景细节 + 情绪反应"
-    return "具体场景 + 核心看点 + 情绪结果"
+# 从一组真实对标标题中归纳标题特征（长度/数字/反差/教程结构/高频词），供分析默认值使用。
+def analyze_benchmark_titles(titles: list[str]) -> dict:
+    from web.services.reference_ranking import content_tokens, extract_terms
 
-
-# 根据分区和视频表现生成内容策略手册（发布节奏、标签策略等）。
-def build_partition_playbook(resolved: dict, performance: dict) -> dict:
-    partition = str(resolved.get("partition") or "").strip()
-    if partition == "knowledge":
+    clean_titles = [normalize_text_value(title) for title in titles if normalize_text_value(title)]
+    total = len(clean_titles)
+    if total == 0:
         return {
-            "rhythm": ["前 3 秒先抛结论或反常识点，中段再补证据和案例。", "中段按 2-3 个明确小结论推进，避免背景铺垫过长。", "结尾用取舍建议或下一条延展问题承接评论区。"],
-            "structure": ["标题先给结果，再补充具体对象或使用场景。", "内容结构优先用“结论 -> 证据 -> 对比 -> 结尾动作”组织。", "封面突出核心名词和结果词，不要把说明文字堆满。"],
-            "openings": ["先说最终结论，再补一句为什么这次值得看。", "第一句直接抛最容易踩坑的地方。", "开场 1 句话先把“误区/差异/结果”说透。"],
-            "middle": ["第 1 段先给最直观的证据或案例。", "第 2 段补反例、对比或成本差异。", "第 3 段收束成可直接执行的动作。"],
-            "ending": ["结尾引导观众补充自己踩过的坑。", "可顺带预告下一条更细的实测或分支场景。"],
-            "publish_windows": ["工作日 19:00-22:00", "周末 10:00-12:00"],
-            "color_scheme": "高对比黄黑或蓝白，突出“结果词 + 核心对象”。",
-            "coin": True,
-            "comment_guides": ["你最想让我继续拆哪一种具体场景？", "评论区告诉我你现在最卡在哪一步。"],
+            "sample_count": 0,
+            "avg_length": 0.0,
+            "with_number": 0,
+            "with_conflict": 0,
+            "with_howto": 0,
+            "top_tokens": [],
         }
-    if partition in {"life", "ent"}:
-        return {
-            "rhythm": ["开场直接上情绪点、人物关系或最有代入感的画面。", "中段按时间线推进，每 8-12 秒给一次情绪或画面变化。", "结尾留下选择题、站队点或续集伏笔。"],
-            "structure": ["标题优先写人物关系、当天场景和情绪结果。", "内容结构用“开场钩子 -> 两段核心画面 -> 互动结尾”最稳。", "封面文案控制在 6-10 个字，人物表情和动作要先于环境。"],
-            "openings": ["先给见面、反差或情绪最满的一幕。", "第一句直接说今天最有感觉的那个瞬间。", "开头先给“本来以为...结果...”的反差。"],
-            "middle": ["中段第一段推进核心场景。", "第二段补细节特写、人物反应或关系变化。", "镜头切换跟着情绪走，不要平铺叙事。"],
-            "ending": ["结尾丢给观众一个代入式问题。", "顺手埋一个下次还会继续拍的续集点。"],
-            "publish_windows": ["工作日 18:30-22:30", "周末 14:00-18:00"],
-            "color_scheme": "暖色调橙红或奶白 + 高饱和点缀，突出人物和情绪。",
-            "coin": False,
-            "comment_guides": ["如果是你，你会怎么选？", "评论区告诉我你最想看下一次拍哪一段。"],
-        }
-    if partition == "game":
-        return {
-            "rhythm": ["先上高光或翻车瞬间，中段再解释过程。", "每一段都要有明显结果反馈，避免空讲。", "结尾抛版本、打法或下一局想看什么。"],
-            "structure": ["标题把版本答案、高光或反差写在前面。", "中段按“高光 -> 过程 -> 复盘”组织。", "封面优先突出角色、装备或关键场面。"],
-            "openings": ["开场先丢最炸的一幕。", "第一句直接说这局最离谱的点。"],
-            "middle": ["中段快速回放关键决策。", "补充对手反应、失误或翻盘细节。"],
-            "ending": ["结尾引导观众站队打法。", "可预告下一期版本或角色测试。"],
-            "publish_windows": ["工作日 18:00-23:00", "周末 12:00-18:00"],
-            "color_scheme": "深底高对比荧光色，突出角色或战斗瞬间。",
-            "coin": True,
-            "comment_guides": ["你觉得这波最关键的点在哪？", "下条想看我继续测哪套打法？"],
-        }
+    conflict_tokens = ("竟然", "居然", "结果", "反而", "却", "没想到", "本来", "原来", "终于", "反转", "对比", "差距", "不是", "别再")
+    howto_tokens = ("教程", "攻略", "方法", "技巧", "怎么", "如何", "为什么", "保姆级", "避坑", "指南", "入门", "实测", "测评", "开箱", "盘点", "清单")
+    token_counts: dict[str, int] = {}
+    with_number = with_conflict = with_howto = 0
+    for title in clean_titles:
+        if re.search(r"\d", title):
+            with_number += 1
+        if any(token in title for token in conflict_tokens):
+            with_conflict += 1
+        if any(token in title for token in howto_tokens):
+            with_howto += 1
+        for token in set(content_tokens(title)) | set(extract_terms(title)):
+            if len(token) >= 2 and not token.isdigit():
+                token_counts[token] = token_counts.get(token, 0) + 1
+    top_tokens = [token for token, count in sorted(token_counts.items(), key=lambda kv: (-kv[1], kv[0])) if count >= max(1, (total + 1) // 2)][:6]
     return {
-        "rhythm": ["开场先给最强结果或最大反差，中段再补上下文。", "中段每一段只讲一个重点，避免信息挤在一起。", "结尾给互动问题或下一条续集点。"],
-        "structure": ["标题先给具体场景，再补结果或情绪。", "内容结构优先保持“钩子 -> 递进 -> 互动收束”。", "封面文案要短，主体元素比背景更重要。"],
-        "openings": ["前 3 秒先放最能留人的一句话或画面。", "开头先交代这条内容最值的那个点。"],
-        "middle": ["中段第一段推进核心内容。", "第二段补充细节、对比或情绪变化。"],
-        "ending": ["结尾主动引导观众留言自己的经历。", "顺手埋下集方向，给评论区继续互动理由。"],
-        "publish_windows": ["工作日 19:00-22:00", "周末 10:00-12:00"],
-        "color_scheme": "高对比主色 + 一个强调色，保证主体和文案可读性。",
-        "coin": not bool(performance.get("is_hot")),
-        "comment_guides": ["你最想继续看哪一部分？", "评论区说说你自己的真实体验。"],
+        "sample_count": total,
+        "avg_length": round(sum(len(title) for title in clean_titles) / total, 1),
+        "with_number": with_number,
+        "with_conflict": with_conflict,
+        "with_howto": with_howto,
+        "top_tokens": top_tokens,
     }
 
 
-# 生成默认的标题备选集合，用于分析或推荐。
-def build_default_title_sets(resolved: dict, performance: dict) -> dict:
-    base_topic = normalize_text_value(resolved.get("topic") or resolved.get("title") or resolved.get("partition_label") or "这条内容")
-    base_topic = base_topic[:18] or "这条内容"
-    is_hot = bool(performance.get("is_hot"))
-    short_titles = [
-        f"{base_topic}这次终于拍顺了",
-        f"{base_topic}这条开头更容易把人留下",
-        f"{base_topic}这一版更有代入感",
-    ]
-    long_titles = [
-        f"把{base_topic}最有感觉的一段直接放到前面，这条更容易让人看到最后",
-        f"同样是拍{base_topic}，这一版先给结果再讲过程，留人会更稳",
-        f"{base_topic}这次不靠堆信息，先把最能共鸣的画面放出来",
-    ]
-    conflict_titles = [
-        f"本来以为{base_topic}会很普通，结果开头这一幕最先把人留下",
-        f"不是{base_topic}没人看，是第一眼还没把冲突和情绪抛出来",
-        f"{base_topic}最容易拍散的地方，恰好就是这条最该放大的爆点",
-    ]
-    if is_hot:
-        short_titles[0] = f"{base_topic}这一版已经很有爆点了"
-        long_titles[0] = f"{base_topic}这条之所以容易起量，是因为最强画面一上来就先给到了"
-    return {
-        "short_titles": normalize_text_list(short_titles, limit=3),
-        "long_titles": normalize_text_list(long_titles, limit=3),
-        "conflict_titles": normalize_text_list(conflict_titles, limit=3),
-    }
+# 用真实对标标题的特征生成“标题公式”描述，而不是写死的模板句。
+def summarize_benchmark_title_formulas(titles: list[str]) -> list[str]:
+    stats = analyze_benchmark_titles(titles)
+    if not stats["sample_count"]:
+        return []
+    total = stats["sample_count"]
+    parts: list[str] = []
+    if stats["with_number"]:
+        parts.append(f"{stats['with_number']}/{total} 条带具体数字")
+    if stats["with_conflict"]:
+        parts.append(f"{stats['with_conflict']}/{total} 条使用反差/结果词")
+    if stats["with_howto"]:
+        parts.append(f"{stats['with_howto']}/{total} 条带教程/清单/实测等收益词")
+    if stats["top_tokens"]:
+        parts.append(f"高频词：{'、'.join(stats['top_tokens'][:4])}")
+    summary = f"同方向 {total} 条高表现标题平均 {stats['avg_length']} 字" + (f"，其中{'；'.join(parts)}" if parts else "")
+    result = [summary]
+    if stats["top_tokens"]:
+        result.append(f"同方向高表现标题共同指向的核心词：{'、'.join(stats['top_tokens'][:3])}")
+    return result
 
 
-# 生成默认的封面方案建议。
-def build_default_cover_plan(resolved: dict, title_sets: dict, playbook: dict) -> dict:
-    keywords = extract_video_keywords(resolved.get("keywords"))
-    hero = keywords[0] if keywords else normalize_text_value(resolved.get("topic") or resolved.get("partition_label") or "核心画面")
-    secondary = keywords[1] if len(keywords) > 1 else "情绪反应"
-    short_titles = normalize_text_list((title_sets or {}).get("short_titles"), limit=2)
-    return {
-        "copy_lines": merge_text_lists(short_titles, [f"{hero}这段最有感觉", f"{hero}别先铺背景"], limit=3),
-        "layout_advice": [
-            "主文案放左上或右上，控制在 6-10 个字内，别挡住人物表情和主体动作。",
-            "主体人物或核心物体放在画面右侧 2/3 区域，背景只保留能说明场景的关键信息。",
-            "优先突出表情、动作、结果画面，不要平均分配画面信息。",
-        ],
-        "color_scheme": normalize_text_value(playbook.get("color_scheme")) or "高对比主色 + 一个强调色，先保证可读性。",
-        "highlight_elements": normalize_text_list([hero, secondary, resolved.get("partition_label"), "人物表情", "结果画面"], limit=4),
-    }
-
-
-# 生成默认的标签策略建议。
-def build_default_tag_strategy(resolved: dict, benchmark_videos: list[dict]) -> dict:
-    keywords = extract_video_keywords(resolved.get("keywords"))
-    partition_label = normalize_text_value(resolved.get("partition_label") or PARTITION_LABELS.get(resolved.get("partition", ""), ""))
-    hot_terms = []
-    for item in benchmark_videos[:3]:
-        hot_terms.extend(extract_reference_terms(item.get("title", ""))[:4])
-    hot_tags = []
-    for term in hot_terms:
-        candidate = normalize_text_value(term)
-        if len(candidate) < 2 or candidate in hot_tags:
-            continue
-        hot_tags.append(candidate)
-        if len(hot_tags) >= 4:
-            break
-    core_traffic = merge_text_lists(keywords[:3], [partition_label, normalize_text_value(resolved.get("topic"))], limit=4)
-    vertical = merge_text_lists([partition_label, resolved.get("style")], keywords[3:6], limit=4)
-    hot = merge_text_lists(hot_tags, ["同赛道爆款", "高表现拆解"], limit=4)
-    recommended = merge_text_lists(core_traffic, vertical, hot, limit=8)
-    return {
-        "core_traffic_tags": core_traffic,
-        "vertical_tags": vertical,
-        "hot_tags": hot,
-        "recommended_tags": recommended,
-    }
-
-
-# 生成默认的发布策略建议（时间、频率等）。
-def build_default_publish_strategy(resolved: dict, performance: dict, playbook: dict) -> dict:
-    partition_label = normalize_text_value(resolved.get("partition_label") or PARTITION_LABELS.get(resolved.get("partition", ""), "当前赛道"))
-    should_ask_for_coin = normalize_bool_flag(playbook.get("coin"), default=not bool(performance.get("is_hot")))
-    return {
-        "best_publish_windows": normalize_text_list(playbook.get("publish_windows"), limit=3),
-        "should_ask_for_coin": should_ask_for_coin,
-        "coin_call_to_action": (
-            "结尾可以弱引导“如果这条对你有帮助，先收藏投币，我继续补下一条同题材拆解”。"
-            if should_ask_for_coin
-            else "这类内容更适合优先引导评论和收藏，投币引导放轻一些。"
-        ),
-        "suggested_comment_guides": merge_text_lists(
-            playbook.get("comment_guides"),
-            [f"评论区告诉我你还想看哪一种{partition_label}场景。", "如果是你，你会先保留哪一个镜头或观点？"],
-            limit=3,
-        ),
-    }
-
-
-# 生成可复用的爆款要素总结，用于指导内容创作。
-def build_default_reusable_hit_points(
-    resolved: dict,
-    benchmark_videos: list[dict],
-    playbook: dict,
-    performance: dict,
-) -> list[str]:
-    formulas = [infer_title_formula(item.get("title", "")) for item in benchmark_videos[:3] if item.get("title")]
-    lead_formula = formulas[0] if formulas else "具体场景 + 结果落点"
-    partition_label = normalize_text_value(resolved.get("partition_label") or PARTITION_LABELS.get(resolved.get("partition", ""), "当前赛道"))
-    points = [
-        f"同赛道高表现内容普遍把「{lead_formula}」放进标题，而不是先讲空泛背景。",
-        "开头先给结果、反差或情绪最高的一幕，再补过程，留人会更稳。",
-        "中段只推进 2-3 个核心信息点，每一段都要有新的画面或结果反馈。",
-        "结尾不要硬收，最好留一个评论问题或续集承接点。",
-        f"封面和标签都要继续围绕「{partition_label} + 核心对象 + 情绪/结果词」来组织。",
-    ]
-    if performance.get("is_hot"):
-        points[0] = f"这条视频已经踩中了「{lead_formula}」这类点击公式，下一条重点是放大而不是换赛道。"
-    return normalize_text_list(points, limit=5)
-
-
-# 构建完整的默认分析结果 payload（包含分析要点、对标样本、标题集等）。
+# 用真实对标数据 + 当前诊断生成分析默认 payload（不再依赖写死的分区话术模板）。
 def build_default_analysis_payload(
     resolved: dict,
     performance: dict,
@@ -1708,32 +1585,147 @@ def build_default_analysis_payload(
     optimize_result: dict,
     reference_videos: list[dict],
 ) -> dict:
-    playbook = build_partition_playbook(resolved, performance)
-    title_sets = build_default_title_sets(resolved, performance)
-    cover_plan = build_default_cover_plan(resolved, title_sets, playbook)
     benchmark_videos = [dict(item or {}) for item in reference_videos[:3]]
-    benchmark_formulas = normalize_text_list([infer_title_formula(item.get("title", "")) for item in benchmark_videos], limit=3)
+    benchmark_titles = [str(item.get("title") or "") for item in benchmark_videos if str(item.get("title") or "").strip()]
+    title_stats = analyze_benchmark_titles(benchmark_titles)
+    title_formulas = summarize_benchmark_title_formulas(benchmark_titles)
+    insights = performance.get("benchmark_insights") if isinstance(performance.get("benchmark_insights"), dict) else {}
+    weaknesses = [normalize_text_value(item) for item in (performance.get("weaknesses") or []) if normalize_text_value(item)]
+    strengths = [normalize_text_value(item) for item in (performance.get("strengths") or []) if normalize_text_value(item)]
+    actions = [normalize_text_value(item) for item in (performance.get("improvement_actions") or []) if normalize_text_value(item)]
+    title_gap = [normalize_text_value(item) for item in (insights.get("title_gap") or []) if normalize_text_value(item)]
+    metric_gaps = [normalize_text_value(item) for item in (insights.get("metric_gaps") or []) if normalize_text_value(item)]
+    topics = [normalize_text_value(item) for item in (insights.get("what_good_looks_like") or []) if normalize_text_value(item)]
+
+    # 对标节奏/结构：从对标样本的时长与互动数据推导，而不是套用固定分区话术
+    durations = [safe_int(item.get("duration")) for item in benchmark_videos if safe_int(item.get("duration")) > 0]
+    rhythm_formulas = list(title_formulas[:2])
+    if durations:
+        avg_duration = sum(durations) / len(durations)
+        opening = max(3, int(round(avg_duration * 0.06)))
+        rhythm_formulas.append(f"同方向对标样本平均时长约 {int(round(avg_duration))} 秒，开场钩子控制在约 {opening} 秒内。")
+    structure_formulas = [normalize_text_value(item) for item in metric_gaps[:2]]
+    if actions:
+        structure_formulas.append(f"优先改进：{actions[0]}")
+    if not structure_formulas:
+        structure_formulas = [f"参考同方向高表现标题写法：{title_formulas[0]}"] if title_formulas else []
+
+    opening_hooks = list(title_gap[:2])
+    if actions:
+        opening_hooks.insert(0, actions[0])
+    if not opening_hooks:
+        opening_hooks = [f"把当前标题「{normalize_text_value(resolved.get('title'))}」里最有结果感的片段放到前 10 个字。"]
+    middle_rhythm = [normalize_text_value(item) for item in strengths[:1]] + actions[1:3] + metric_gaps[:1]
+    if not middle_rhythm:
+        middle_rhythm = ["保持当前内容结构，优先测试标题措辞和封面文案。"]
+    ending_interactions = []
+    for action in actions:
+        if any(token in action for token in ("评论", "转发", "投币", "收藏", "互动")):
+            ending_interactions.append(action)
+    if not ending_interactions:
+        ending_interactions = ["结尾留一个观众可以补充亲身经历或站队的问题。"]
+    remake_script_structure = {
+        "opening_hooks": normalize_text_list(opening_hooks, limit=3),
+        "middle_rhythm": normalize_text_list(middle_rhythm, limit=3),
+        "ending_interactions": normalize_text_list(ending_interactions, limit=3),
+    }
+
     benchmark_analysis = {
         "benchmark_videos": benchmark_videos,
-        "common_title_formulas": merge_text_lists(benchmark_formulas, ["具体场景 + 明确结果", "反差或情绪词 + 关键对象"], limit=3),
-        "common_rhythm_formulas": normalize_text_list(playbook.get("rhythm"), limit=3),
-        "common_structure_formulas": normalize_text_list(playbook.get("structure"), limit=3),
+        "common_title_formulas": normalize_text_list(title_formulas, limit=3),
+        "common_rhythm_formulas": normalize_text_list(rhythm_formulas, limit=3),
+        "common_structure_formulas": normalize_text_list(structure_formulas, limit=3),
     }
-    remake_script_structure = {
-        "opening_hooks": normalize_text_list(playbook.get("openings"), limit=3),
-        "middle_rhythm": normalize_text_list(playbook.get("middle"), limit=3),
-        "ending_interactions": normalize_text_list(playbook.get("ending"), limit=3),
+
+    # 标题备选：从当前标题结构 + 真实对标标题 + 诊断动作推导
+    out = optimize_result.get("optimized_titles") or []
+    optimized_titles = [normalize_text_value(item) for item in out if normalize_text_value(item)]
+    topic_label = normalize_text_value(resolved.get("topic")) or normalize_text_value(resolved.get("title"))
+    long_candidates = [f"{title}：{topic_label}" for title in optimized_titles[:1]] if topic_label else []
+    long_candidates += [f"{title}，同方向高表现标题的常见写法" for title in benchmark_titles[:1]]
+    title_sets = {
+        "short_titles": normalize_text_list(optimized_titles[:1] + benchmark_titles[:2], limit=3),
+        "long_titles": normalize_text_list(long_candidates + benchmark_titles[:2], limit=3),
+        "conflict_titles": normalize_text_list(benchmark_titles[:3], limit=3),
     }
-    tag_strategy = build_default_tag_strategy(resolved, benchmark_videos)
-    publish_strategy = build_default_publish_strategy(resolved, performance, playbook)
-    reusable_hit_points = build_default_reusable_hit_points(resolved, benchmark_videos, playbook, performance)
+    if not title_sets["short_titles"]:
+        title_sets["short_titles"] = normalize_text_list([normalize_text_value(resolved.get("title"))], limit=1)
+    if not title_sets["long_titles"]:
+        title_sets["long_titles"] = list(title_sets["short_titles"])
+    if not title_sets["conflict_titles"]:
+        title_sets["conflict_titles"] = list(title_sets["short_titles"])
+
+    keywords = extract_video_keywords(resolved.get("keywords"))
+    hero = keywords[0] if keywords else normalize_text_value(resolved.get("topic") or resolved.get("title") or "核心画面")
+    secondary = keywords[1] if len(keywords) > 1 else hero
+    cover_plan = {
+        "copy_lines": merge_text_lists([hero, secondary], title_sets.get("short_titles"), limit=3),
+        "layout_advice": [
+            "主文案控制在 6-10 个字，放在画面留白处，不要挡住主体表情或动作。",
+            "主体画面放到画面 2/3 区域，背景只保留能说明场景的关键信息。",
+            "封面优先突出结果画面或反差画面，与标题里的核心词保持一致。",
+        ],
+        "color_scheme": "高对比主色 + 一个强调色，保证主体和文案可读性。",
+        "highlight_elements": merge_text_list_safe([hero, secondary, resolved.get("partition_label")], limit=4),
+    }
+
+    partition_label = normalize_text_value(resolved.get("partition_label") or PARTITION_LABELS.get(resolved.get("partition", ""), ""))
+    hot_tokens: list[str] = []
+    for title in benchmark_titles[:3]:
+        for token in analyze_benchmark_titles([title])["top_tokens"] or []:
+            if token not in hot_tokens:
+                hot_tokens.append(token)
+    if not hot_tokens:
+        from web.services.reference_ranking import content_tokens
+
+        for title in benchmark_titles[:3]:
+            for token in content_tokens(title):
+                if token not in hot_tokens and token not in keywords:
+                    hot_tokens.append(token)
+                if len(hot_tokens) >= 4:
+                    break
+    core_traffic = merge_text_lists(keywords[:3], [partition_label, normalize_text_value(resolved.get("topic"))], limit=4)
+    vertical = merge_text_lists([partition_label, resolved.get("style")], keywords[3:6], limit=4)
+    hot_tags = merge_text_lists(hot_tokens[:4], ["同方向高表现"], limit=4)
+    tag_strategy = {
+        "core_traffic_tags": core_traffic,
+        "vertical_tags": vertical,
+        "hot_tags": hot_tags,
+        "recommended_tags": merge_text_lists(core_traffic, vertical, hot_tags, limit=8),
+    }
+
+    is_hot = bool(performance.get("is_hot"))
+    coin_weakness = any("投币率" in item for item in weaknesses)
+    should_ask_for_coin = coin_weakness or (not is_hot)
+    publish_strategy = {
+        "best_publish_windows": [],
+        "should_ask_for_coin": should_ask_for_coin,
+        "coin_call_to_action": (
+            "结尾结合内容自然引导一次投币支持，并说明下一条会继续补同类型内容。"
+            if should_ask_for_coin
+            else "当前投币率已达到同方向水平，结尾优先引导评论和收藏。"
+        ),
+        "suggested_comment_guides": normalize_text_list(
+            [item for item in actions if "评论" in item][:2]
+            + [f"评论区说说你在{partition_label or '这个方向'}最想继续看什么。"],
+            limit=3,
+        ),
+    }
+
+    reusable_hit_points = normalize_text_list(
+        (strengths[:2] if is_hot else []) + title_gap[:2] + actions[:2] + topics[:2],
+        limit=5,
+    )
+    if not reusable_hit_points:
+        reusable_hit_points = normalize_text_list(title_formulas[:1] + [normalize_text_value(performance.get("summary"))], limit=5)
+
     title_suggestions = merge_text_lists(
         title_sets.get("short_titles"),
-        title_sets.get("conflict_titles"),
+        title_sets.get("long_titles"),
         optimize_result.get("optimized_titles"),
         limit=3,
     )
-    cover_suggestion = "；".join(
+    cover_suggestion = normalize_text_value(optimize_result.get("cover_suggestion")) or "；".join(
         part
         for part in [
             " / ".join(normalize_text_list(cover_plan.get("copy_lines"), limit=2)),
@@ -1743,21 +1735,19 @@ def build_default_analysis_payload(
         if part
     )
     content_suggestions = merge_text_lists(
+        actions,
         [f"开头钩子：{item}" for item in remake_script_structure.get("opening_hooks", [])[:1]],
-        [f"中段节奏：{item}" for item in remake_script_structure.get("middle_rhythm", [])[:2]],
+        [f"中段节奏：{item}" for item in remake_script_structure.get("middle_rhythm", [])[:1]],
         [f"结尾互动：{item}" for item in remake_script_structure.get("ending_interactions", [])[:1]],
-        [f"发布时间：{' / '.join(publish_strategy.get('best_publish_windows') or [])}"],
-        [f"评论引导：{(publish_strategy.get('suggested_comment_guides') or [''])[0]}"],
         optimize_result.get("content_suggestions"),
         limit=5,
     )
     analysis_points = merge_text_lists(
+        performance.get("weaknesses") or performance.get("strengths"),
         performance.get("reasons"),
-        [
-            f"同赛道参考标题更常见的写法是「{(benchmark_analysis.get('common_title_formulas') or [''])[0]}」。",
-            f"更稳的内容节奏通常是「{(remake_script_structure.get('opening_hooks') or [''])[0]} -> {(remake_script_structure.get('middle_rhythm') or [''])[0]} -> {(remake_script_structure.get('ending_interactions') or [''])[0]}」。",
-        ],
-        reusable_hit_points[:2],
+        metric_gaps[:2],
+        title_gap[:2],
+        performance.get("improvement_actions"),
         limit=8,
     )
     analysis_payload = {
@@ -1774,11 +1764,15 @@ def build_default_analysis_payload(
         "content_suggestions": content_suggestions,
     }
     followup_topics = normalize_analysis_topics(topic_result, resolved.get("title", ""), limit=3)
-    if performance.get("is_hot"):
+    if is_hot:
         analysis_payload["followup_topics"] = followup_topics
     else:
         analysis_payload["next_topics"] = followup_topics
     return analysis_payload
+
+
+def merge_text_list_safe(values: list, limit: int = 4) -> list[str]:
+    return normalize_text_list([item for item in values if normalize_text_value(item)], limit=limit)
 
 
 # 规范化视频分析模块的表现判断结果 payload。优先保留与同方向对标样本的分位诊断结果。
