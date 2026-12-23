@@ -445,60 +445,6 @@ def get_llm_workspace_agent() -> LLMWorkspaceAgent:
         LLM_WORKSPACE_SIGNATURE = signature
     return LLM_WORKSPACE_AGENT
 
-"""
-
-    if LLM_WORKSPACE_AGENT is None or LLM_WORKSPACE_SIGNATURE != signature:
-        LLM_WORKSPACE_AGENT = LLMWorkspaceAgent(
-            llm_client=build_runtime_llm_client(),
-            memory_store=get_long_term_memory(),
-            tools=[
-                AgentTool(
-                    name="video_briefing",
-                    description="解析 B 站视频链接，返回视频公开数据，并补同方向爆款对标样本。输入: {url}",
-                    handler=video_briefing_tool_handler,
-                    timeout_seconds=CONFIG.video_briefing_tool_timeout_seconds,
-                ),
-                AgentTool(
-                    name="hot_board_snapshot",
-                    description="获取指定分区的热点榜和分区样本原始数据，适合回答趋势、热点、近期什么内容火。输入: {partition}",
-                    handler=hot_board_snapshot_tool_handler,
-                    timeout_seconds=CONFIG.hot_board_snapshot_tool_timeout_seconds,
-                ),
-                RetrievalTool(timeout_seconds=CONFIG.retrieval_tool_timeout_seconds),
-                AgentTool(
-                    name="web_search",
-                    description="实时搜索热点、平台活动、竞品趋势和外部公开信息。输入: {query, limit}",
-                    handler=lambda payload: WEB_SEARCH.search(payload.get("query", ""), int(payload.get("limit") or 5)),
-                    timeout_seconds=CONFIG.web_search_tool_timeout_seconds,
-                ),
-            ],
-        )
-        LLM_WORKSPACE_SIGNATURE = signature
-    return LLM_WORKSPACE_AGENT
-
-
-def get_llm_workspace_chat_agent() -> LLMWorkspaceAgent:
-    global LLM_WORKSPACE_CHAT_AGENT, LLM_WORKSPACE_CHAT_SIGNATURE
-    active_config = get_active_runtime_llm_config()
-    if not active_config:
-        raise RuntimeError("褰撳墠鏈紑鍚?LLM Agent 妯″紡锛屾垨杩樻病鏈夊彲鐢ㄧ殑 LLM 閰嶇疆銆?)
-
-    signature = (
-        active_config.get("provider", ""),
-        active_config.get("base_url", ""),
-        active_config.get("api_key", ""),
-        active_config.get("model", ""),
-    )
-    if LLM_WORKSPACE_CHAT_AGENT is None or LLM_WORKSPACE_CHAT_SIGNATURE != signature:
-        LLM_WORKSPACE_CHAT_AGENT = LLMWorkspaceAgent(
-            llm_client=build_runtime_llm_client(),
-            enable_memory=False,
-            tools=build_workspace_agent_tools(),
-        )
-        LLM_WORKSPACE_CHAT_SIGNATURE = signature
-    return LLM_WORKSPACE_CHAT_AGENT
-"""
-
 
 def get_llm_workspace_chat_agent() -> LLMWorkspaceAgent:
     global LLM_WORKSPACE_CHAT_AGENT, LLM_WORKSPACE_CHAT_SIGNATURE
