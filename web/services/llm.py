@@ -1276,7 +1276,11 @@ def execute_module_analyze_request(data: dict, progress_callback=None) -> dict:
             percent=72.0,
             message="正在生成优化建议和文案...",
         )
-        optimize_result = to_plain_data(exports.build_rule_optimization_agent().run(resolved.get("bv_id", "BV1Demo411111")))
+        optimize_result = exports.build_rule_optimization_agent().build_rule_optimization_payload(
+            resolved,
+            diagnosis=performance,
+            benchmark_videos=topic_result.get("videos") or [],
+        )
         copy_result = to_plain_data(
             exports.build_rule_copy_agent().run(
                 topic=resolved.get("topic") or resolved.get("title") or "视频优化",

@@ -229,3 +229,59 @@ class TestTTLCacheLRU:
         cache.set("k", "v")
         time.sleep(0.02)
         assert cache.get("k") is None
+
+
+class TestOptimizationPayload:
+    def test_rule_payload_uses_real_diagnosis_and_peer_titles(self):
+        from agents.optimization_agent import OptimizationAgent
+
+        agent = OptimizationAgent.__new__(OptimizationAgent)
+        payload = agent.build_rule_optimization_payload(
+            {"title": "法国赶海遇蜘蛛蟹，徒手抓了十几只回家"},
+            diagnosis={
+                "weaknesses": ["播放量 12,000，仅为同方向中位数的 10%。"],
+                "improvement_actions": ["标题前置结果词。"],
+                "benchmark_insights": {
+                    "title_gap": ["同方向高表现标题平均 12 字，当前标题偏长。"],
+                    "top_peers": [{"title": "法国赶海蜘蛛蟹收获满满"}],
+                },
+            },
+            benchmark_videos=[{"title": "法国赶海蜘蛛蟹收获满满"}],
+        )
+        assert "播放量" in payload["diagnosis"]
+        assert "同方向高表现标题平均 12 字" in payload["diagnosis"]
+        assert payload["optimized_titles"]
+        assert payload["optimized_titles"][0] == "法国赶海蜘蛛蟹收获满满"
+        assert "标题前置结果词。" in payload["content_suggestions"]
+
+    def test_rule_payload_without_peers_rewrites_structure_not_template(self):
+        from agents.optimization_agent import OptimizationAgent
+
+        agent = OptimizationAgent.__new__(OptimizationAgent)
+        payload = agent.build_rule_optimization_payload(
+            {"title": "露营夜里突然下暴雨，帐篷差点被吹跑"},
+            diagnosis={},
+            benchmark_videos=[],
+        )
+        titles = payload["optimized_titles"]
+        assert titles and titles[0] != "露营夜里突然下暴雨，帐篷差点被吹跑"
+        assert "露营夜里突然下暴雨" in titles[0]
+        assert "建议" not in titles[0] and "换成" not in titles[0]
+
+    def test_rule_diagnosis_covers_collect_and_reply_dimensions(self):
+        from agents.optimization_agent import OptimizationAgent
+
+        agent = OptimizationAgent.__new__(OptimizationAgent)
+        current = VideoMetrics(
+            bvid="c", title="测试视频", view=100000, like=3000, like_rate=0.03,
+            favorite=100, reply=20, share=10, coin=10, completion_rate=0.5,
+        )
+        benchmarks = [
+            VideoMetrics(bvid="b1", title="x", view=100000, like=6000, like_rate=0.06,
+                         favorite=3000, reply=500, share=300, coin=800, completion_rate=0.5),
+        ]
+        rules = agent._rule_based_diagnosis(current, benchmarks)
+        assert "收藏率" in rules["diagnosis"]
+        assert "评论率" in rules["diagnosis"]
+        assert "转发率" in rules["diagnosis"]
+        assert any("收藏" in item for item in rules["content_suggestions"])
