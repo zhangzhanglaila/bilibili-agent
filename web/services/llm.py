@@ -1283,7 +1283,7 @@ def execute_module_analyze_request(data: dict, progress_callback=None) -> dict:
         )
         copy_result = to_plain_data(
             exports.build_rule_copy_agent().run(
-                topic=resolved.get("topic") or resolved.get("title") or "视频优化",
+                topic=resolved.get("title") or resolved.get("topic") or "视频优化",
                 style=resolved.get("style", "干货"),
             )
         )

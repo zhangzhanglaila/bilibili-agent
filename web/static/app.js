@@ -1567,12 +1567,14 @@ function diagnosisSection(perf = {}, analysis = {}) {
   const diag = analysis.diagnosis || {};
   const metrics = Array.isArray(diag.metrics) ? diag.metrics : (Array.isArray(perf.metrics) ? perf.metrics : []);
   if (!metrics.length && !(diag.benchmark_insights || {}).top_peers) return '';
-  const insights = diag.benchmark_insights || {};
+  const insights = diag.benchmark_insights || analysis.benchmark_insights || {};
   const topPeers = Array.isArray(insights.top_peers) ? insights.top_peers : [];
-  const weaknesses = Array.isArray(diag.weaknesses) ? diag.weaknesses.filter(Boolean) : [];
-  const strengths = Array.isArray(diag.strengths) ? diag.strengths.filter(Boolean) : [];
-  const actions = Array.isArray(diag.improvement_actions) ? diag.improvement_actions.filter(Boolean) : (Array.isArray(perf.improvement_actions) ? perf.improvement_actions : []);
-  const isRelative = (diag.diagnosis_type || perf.diagnosis_type) === 'peer_relative';
+  const weaknesses = Array.isArray(diag.weaknesses) ? diag.weaknesses.filter(Boolean) : (Array.isArray(analysis.weaknesses) ? analysis.weaknesses.filter(Boolean) : []);
+  const strengths = Array.isArray(diag.strengths) ? diag.strengths.filter(Boolean) : (Array.isArray(analysis.strengths) ? analysis.strengths.filter(Boolean) : []);
+  const actions = Array.isArray(diag.improvement_actions)
+    ? diag.improvement_actions.filter(Boolean)
+    : (Array.isArray(analysis.improvement_actions) ? analysis.improvement_actions.filter(Boolean) : (Array.isArray(perf.improvement_actions) ? perf.improvement_actions : []));
+  const isRelative = (diag.diagnosis_type || perf.diagnosis_type || analysis.diagnosis_type) === 'peer_relative';
   const statusLabel = status => status === 'strength' ? '优势' : status === 'weakness' ? '短板' : '接近中位';
   const statusClass = status => status === 'strength' ? 'type-badge' : status === 'weakness' ? 'type-badge type-badge--danger' : 'type-badge';
   const peerCount = Number(diag.peer_count || perf.peer_count || insights.peer_count || 0);

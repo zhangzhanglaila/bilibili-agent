@@ -202,3 +202,49 @@ class CopywritingFallbackTests(unittest.TestCase):
         self.assertEqual(payload["titles"][0], "露营遇到暴雨")
         self.assertEqual(len(payload["script"]), 4)
         self.assertIn("露营夜里突然下暴雨", payload["description"])
+
+
+class RulesDiagnosisWiringTests(unittest.TestCase):
+    def test_rules_analysis_branches_expose_diagnosis_block(self) -> None:
+        from web.services.diagnosis import build_video_diagnosis as diagnose
+
+        resolved = {
+            "bv_id": "BV1target0001",
+            "title": "法国赶海遇蜘蛛蟹，徒手抓了十几只回家",
+            "topic": "赶海收获记录",
+            "partition": "life",
+            "partition_label": "生活",
+            "keywords": ["法国", "赶海", "蜘蛛蟹"],
+            "stats": {"view": 12000, "like": 240, "coin": 30, "favorite": 80, "reply": 12, "share": 5},
+        }
+        peers = [
+            _peer("BV1peer00001", "法国赶海蜘蛛蟹收获满满", 300000, 18000, 5000, 800, 200, 900),
+            _peer("BV1peer00002", "赶海遇到蜘蛛蟹，徒手抓了十几只", 150000, 9000, 2000, 400, 100, 500),
+            _peer("BV1peer00003", "法国海边赶海捡海鲜", 80000, 4000, 900, 150, 40, 200),
+        ]
+        performance = classify_video_performance(resolved, peers=peers)
+        low = build_low_performance_analysis(resolved, performance, {"diagnosis": "测试诊断"}, {"ideas": []})
+        hot = build_hot_analysis(resolved, performance, {"ideas": []})
+
+        for analysis in (low, hot):
+            block = analysis["diagnosis"]
+            self.assertEqual(block["diagnosis_type"], "peer_relative")
+            self.assertEqual(block["peer_count"], 3)
+            self.assertTrue(block["metrics"])
+            self.assertTrue(block["benchmark_insights"]["top_peers"])
+            self.assertTrue(block["improvement_actions"])
+
+    def test_pseudo_tag_samples_are_excluded_from_peer_diagnosis(self) -> None:
+        from web.services.diagnosis import select_diagnosis_peers
+
+        resolved = {
+            "title": "法国赶海遇蜘蛛蟹",
+            "partition": "life",
+            "keywords": ["赶海", "蜘蛛蟹"],
+        }
+        peers = [
+            {"bvid": "tag-赶海 教程/趋势", "title": "赶海 教程/趋势", "view": 999999},
+            _peer("BV1peer00001", "法国赶海蜘蛛蟹收获满满", 300000, 18000, 5000, 800, 200),
+        ]
+        selected = select_diagnosis_peers(resolved, peers)
+        self.assertEqual([item["bvid"] for item in selected], ["BV1peer00001"])

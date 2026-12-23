@@ -221,6 +221,9 @@ def select_diagnosis_peers(resolved: Dict[str, Any], peers: Iterable[Any] | None
         bvid = str(item.get("bvid") or "").strip().lower()
         if target_bvid and bvid and bvid == target_bvid:
             continue
+        # 分区热词的伪样本（bvid 以 tag- 开头）不是真实视频，不能作为对标样本。
+        if bvid.startswith("tag-"):
+            continue
         peer_metrics = _extract_metrics(item)
         if not peer_metrics["view"]["available"]:
             continue

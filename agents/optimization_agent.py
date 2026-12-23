@@ -339,7 +339,12 @@ class OptimizationAgent:
             for item in ((performance.get("benchmark_insights") or {}).get("title_gap") or [])
             if str(item).strip()
         ]
-        diagnosis_text = "；".join(weak_points[:2] + title_gap[:1]) or str(performance.get("summary") or "").strip()
+        def _trim(value: str) -> str:
+            return str(value or "").strip().rstrip("。；;，,")
+
+        diagnosis_text = "；".join(_trim(item) for item in (weak_points[:2] + title_gap[:1]) if _trim(item)) or _trim(
+            str(performance.get("summary") or "")
+        )
         if not diagnosis_text:
             diagnosis_text = "当前未拿到足够对标数据，建议先基于现有指标优化标题和封面。"
         fallback_titles = self._build_fallback_titles(title, benchmark_titles)

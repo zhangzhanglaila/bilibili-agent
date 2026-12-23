@@ -1115,6 +1115,21 @@ def _performance_benchmark_insights(performance: dict) -> dict:
     return insights if isinstance(insights, dict) else {}
 
 
+# 组装给前端的结构化诊断区块（与 LLM 归一化路径保持一致）。
+def build_diagnosis_block(performance: dict) -> dict:
+    insights = _performance_benchmark_insights(performance)
+    return {
+        "diagnosis_type": str(performance.get("diagnosis_type") or "absolute_fallback"),
+        "peer_count": safe_int(performance.get("peer_count")),
+        "weighted_percentile": float(performance.get("weighted_percentile") or 0.0),
+        "metrics": list(performance.get("metrics") or []),
+        "strengths": list(performance.get("strengths") or []),
+        "weaknesses": list(performance.get("weaknesses") or []),
+        "benchmark_insights": insights,
+        "improvement_actions": list(performance.get("improvement_actions") or []),
+    }
+
+
 # 组装“同方向好视频好在哪”的要点，供热视频与低流量视频分析共用。
 def build_benchmark_comparison_points(performance: dict) -> list[str]:
     insights = _performance_benchmark_insights(performance)
@@ -1163,6 +1178,7 @@ def build_hot_analysis(resolved: dict, performance: dict, topic_result: dict) ->
         "weaknesses": list(performance.get("weaknesses") or []),
         "benchmark_insights": insights,
         "improvement_actions": list(performance.get("improvement_actions") or []),
+        "diagnosis": build_diagnosis_block(performance),
     }
 
 
@@ -1198,6 +1214,7 @@ def build_low_performance_analysis(resolved: dict, performance: dict, optimize_r
         "weaknesses": list(performance.get("weaknesses") or []),
         "benchmark_insights": insights,
         "improvement_actions": improvement_actions,
+        "diagnosis": build_diagnosis_block(performance),
     }
 
 
