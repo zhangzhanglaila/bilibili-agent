@@ -145,10 +145,3 @@ class OperationAgent:
             summary=summary,
         )
 
-    # 按固定间隔重复执行互动分析，适合做简单轮询监控。
-    def monitor_loop(self, bv_id: str, interval_seconds: int = 60, rounds: int = 3, dry_run: bool = True) -> List[OperationResult]:
-        results = []
-        for _ in range(rounds):
-            results.append(self.process_video_interactions(bv_id=bv_id, dry_run=dry_run))
-            time.sleep(interval_seconds)
-        return results

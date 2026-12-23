@@ -118,11 +118,3 @@ def video_cache_key(url: str) -> str:
 
 def creator_cache_key(field: str, direction: str, idea: str, partition: str) -> str:
     return f"creator:{_hash(field, direction, idea, partition)}"
-
-
-def chat_cache_key(message: str, creator_context: dict) -> str:
-    ctx_hash = _hash(
-        creator_context.get("direction", ""),
-        creator_context.get("partition", ""),
-    )
-    return f"chat:{_hash(message)}:{ctx_hash}"

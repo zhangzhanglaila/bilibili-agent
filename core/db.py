@@ -101,7 +101,3 @@ class SQLiteStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    # 读取某个 BV 号最新的一条指标快照。
-    def latest_snapshot(self, bvid: str) -> Dict[str, Any] | None:
-        history = self.get_history(bvid, limit=1)
-        return history[0] if history else None

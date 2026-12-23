@@ -120,12 +120,6 @@ def run_llm_chat_direct(
         "reference_links": [],
     }
 
-# 将视频信息构建成 LLM 提示词使用的视频结构。
-def build_llm_video_payload(info: dict, bvid: str, url: str) -> dict:
-    resolved = build_resolved_payload(info, bvid)
-    return build_llm_video_payload_from_resolved(resolved, url)
-
-
 # 直接把 resolved 重排成更适合放进 LLM 提示词的视频结构。
 def build_llm_video_payload_from_resolved(resolved: dict, url: str) -> dict:
     benchmark_profile = build_video_benchmark_profile(resolved)

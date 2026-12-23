@@ -794,18 +794,6 @@ class TopicAgent:
             f"和 {peer_count} 个同类 UP 样本做延展，避免直接跟全站热榜撞题。"
         )
 
-    # 识别种子主题属于哪种创作场景。
-    def _seed_topic_mode(self, cleaned: str) -> str:
-        if any(token in cleaned for token in ["第1条、第2条、第3条", "做系列内容时", "做成系列内容时"]):
-            return "series_plan"
-        if any(token in cleaned for token in ["开场动作", "进推荐", "别一上来就"]):
-            return "opening_hook"
-        if any(token in cleaned for token in ["第一条视频跳什么", "先跳什么", "跳什么"]):
-            return "dance_first_video"
-        if any(token in cleaned for token in ["第一条视频先做什么", "第一条视频先拍什么", "第一条该怎么做", "先拍什么"]):
-            return "first_video"
-        return "general"
-
     # 从种子主题里提取更稳定的主体描述。
     def _seed_topic_subject(self, cleaned: str) -> str:
         markers = [

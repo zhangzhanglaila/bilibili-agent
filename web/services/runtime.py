@@ -665,20 +665,6 @@ def clean_copy_text(value: object) -> str:
     return RAW_COPY_AGENT._clean_text(str(value or ""))
 
 
-# 基于规则兜底文案构造一个适合接口直接返回的 payload。
-def build_fallback_copy_payload(topic: str, style: str) -> dict:
-    fallback = RAW_COPY_AGENT._fallback(topic, style)
-    return {
-        "topic": topic,
-        "style": style,
-        "titles": fallback.titles,
-        "script": fallback.script,
-        "description": fallback.description,
-        "tags": fallback.tags,
-        "pinned_comment": fallback.pinned_comment,
-    }
-
-
 # 统一清洗文案结果结构，确保前端拿到完整可用的字段。
 def normalize_copy_result_payload(copy_result: object, topic: str, style: str) -> dict:
     clean_topic = clean_copy_text(topic) or "B站内容策划"

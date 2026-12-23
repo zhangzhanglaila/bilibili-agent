@@ -464,12 +464,6 @@ class LLMClient:
             raise ValueError("LLM must return a JSON object")
         return data
 
-    # 调用模型并强制要求返回文本结果，失败时直接抛异常。
-    def invoke_text_required(self, system_prompt: str, user_prompt: str) -> str:
-        self.require_available()
-        result = self._invoke_messages(system_prompt, user_prompt)
-        return self._coerce_result_text(result)
-
     # 调用模型获取 JSON 并用 Pydantic schema 验证，验证失败时返回 fallback。
     def invoke_json_validated(
         self,

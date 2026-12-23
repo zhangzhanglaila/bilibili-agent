@@ -1,21 +1,10 @@
 from __future__ import annotations
 
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, TimeoutError as FutureTimeoutError, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from importlib import import_module
 import time
 
 from web.services.runtime import *
-
-_PREVIEW_EXECUTOR = ThreadPoolExecutor(max_workers=2)
-
-
-def _with_timeout(fn, timeout: float):
-    future = _PREVIEW_EXECUTOR.submit(fn)
-    try:
-        return future.result(timeout=timeout)
-    except FutureTimeoutError:
-        raise TimeoutError(f"preview timed out after {timeout}s") from None
-
 
 # 延迟加载 web.app 模块，用于解决循环导入问题。
 def app_exports():

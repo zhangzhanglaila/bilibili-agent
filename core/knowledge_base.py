@@ -286,29 +286,9 @@ class KnowledgeBase:
                 self.init_error = str(exc)
                 raise
 
-    # 启用 JSON 文件作为知识库的降级存储后端，当 Chroma 不可用时使用。
-    def _enable_json_fallback(self, detail: str = "") -> None:
-        self.backend = "json_fallback"
-        self.backend_detail = detail.strip()
-        if not self.fallback_store_path.exists():
-            self._write_fallback_payload([])
-
-    # 向 JSON 降级存储文件写入记录列表，使用临时文件原子替换保证数据一致性。
-    def _write_fallback_payload(self, records: List[Dict[str, Any]]) -> None:
-        payload = {
-            "collection_name": self.collection_name,
-            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "items": records,
-        }
-        temp_path = self.fallback_store_path.with_suffix(f"{self.fallback_store_path.suffix}.tmp")
-        with self._fallback_lock:
-            temp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            temp_path.replace(self.fallback_store_path)
-
     # 从 JSON 降级存储文件读取所有记录，处理文件不存在或格式错误等异常情况。
     def _load_fallback_records(self) -> List[Dict[str, Any]]:
         if not self.fallback_store_path.exists():
-            self._write_fallback_payload([])
             return []
         with self._fallback_lock:
             try:
@@ -416,31 +396,6 @@ class KnowledgeBase:
                 )
             )
 
-    # 判断单条记录是否匹配给定的元数据过滤器，用于降级存储的条件查询。
-    def _record_matches_metadata(self, record: Dict[str, Any], metadata_filter: Dict[str, Any] | None = None) -> bool:
-        filters = dict(metadata_filter or {})
-        if not filters:
-            return True
-        metadata = dict(record.get("metadata") or {})
-        document_id = str(record.get("document_id") or metadata.get("document_id") or "")
-        for key, value in filters.items():
-            if key == "document_id":
-                if document_id != str(value):
-                    return False
-                continue
-            if str(metadata.get(key) or "") != str(value):
-                return False
-        return True
-
-    # 计算两个向量的余弦相似度分数，用于降级存储的向量检索。
-    def _vector_score(self, query_vector: List[float], item_vector: List[float]) -> float:
-        if not query_vector or not item_vector:
-            return 0.0
-        size = min(len(query_vector), len(item_vector))
-        if size <= 0:
-            return 0.0
-        return sum(float(query_vector[index]) * float(item_vector[index]) for index in range(size))
-
     # 将长文本按指定 token 数量和重叠长度切分为多个小块；优先按句子边界切分（见 core.chunking）。
     def _split_text(self, text: str, chunk_size: int = 320, overlap: int = 60) -> List[str]:
         return split_text(text, chunk_size=chunk_size, overlap=overlap)
@@ -459,8 +414,6 @@ class KnowledgeBase:
     # 返回知识库中当前存储的文档（chunk）总数。
     def count(self) -> int:
         self._require_vector_backend()
-        if self.backend == "json_fallback":
-            return len(self._load_fallback_records())
         if self.vectorstore is not None:
             collection = getattr(self.vectorstore, "_collection", None)
             if collection is None:
@@ -609,20 +562,6 @@ class KnowledgeBase:
 
     # 分页获取知识库中的文档列表，支持按元数据过滤。
     def sample(self, limit: int = 10, offset: int = 0, metadata_filter: Dict[str, Any] | None = None) -> Dict[str, Any]:
-        if self.backend == "json_fallback":
-            start = max(0, int(offset or 0))
-            size = max(1, min(int(limit or 10), 50))
-            records = [item for item in self._load_fallback_records() if self._record_matches_metadata(item, metadata_filter)]
-            page = records[start:start + size]
-            items = [
-                {
-                    "id": str(item.get("document_id") or ""),
-                    "text": str(item.get("text") or ""),
-                    "metadata": dict(item.get("metadata") or {}),
-                }
-                for item in page
-            ]
-            return {"items": items, "limit": limit, "offset": offset}
         collection = self._active_collection()
         payload = collection.get(
             limit=max(1, min(int(limit or 10), 50)),
@@ -646,11 +585,6 @@ class KnowledgeBase:
 
     # 检查指定 document_id 或满足元数据过滤条件的文档是否存在。
     def exists(self, document_id: str | None = None, metadata_filter: Dict[str, Any] | None = None) -> bool:
-        if self.backend == "json_fallback":
-            where = dict(metadata_filter or {})
-            if document_id:
-                where["document_id"] = document_id
-            return any(self._record_matches_metadata(item, where) for item in self._load_fallback_records())
         collection = self._active_collection()
         where = dict(metadata_filter or {})
         if document_id:
@@ -660,18 +594,6 @@ class KnowledgeBase:
 
     # 删除指定 document_id 或满足元数据过滤条件的文档，返回实际删除数量。
     def delete(self, document_id: str | None = None, metadata_filter: Dict[str, Any] | None = None) -> Dict[str, Any]:
-        if self.backend == "json_fallback":
-            where = dict(metadata_filter or {})
-            if document_id:
-                where["document_id"] = document_id
-            if not where:
-                raise ValueError("删除知识库文档时必须提供 document_id 或 metadata_filter。")
-            records = self._load_fallback_records()
-            kept = [item for item in records if not self._record_matches_metadata(item, where)]
-            deleted_count = len(records) - len(kept)
-            if deleted_count:
-                self._write_fallback_payload(kept)
-            return {"deleted_count": deleted_count, "where": where}
         collection = self._active_collection()
         where = dict(metadata_filter or {})
         if document_id:
@@ -717,21 +639,6 @@ class KnowledgeBase:
 
         embeddings = self.embeddings.embed_documents(chunks)
 
-        if self.backend == "json_fallback":
-            records = self._load_fallback_records()
-            for chunk_id, chunk, metadata, embedding in zip(ids, chunks, metadatas, embeddings):
-                records.append(
-                    {
-                        "id": chunk_id,
-                        "document_id": document.id,
-                        "text": chunk,
-                        "metadata": metadata,
-                        "embedding": embedding,
-                    }
-                )
-            self._write_fallback_payload(records)
-            return {"status": "updated" if existed else "ok", "document_id": document.id, "chunk_count": len(chunks)}
-
         collection = self._active_collection()
         collection.upsert(
             ids=ids,
@@ -746,16 +653,6 @@ class KnowledgeBase:
     def _rebuild_bm25(self) -> None:
         """Rebuild BM25 index from all documents in the vector store."""
         self._bm25.clear()
-        if self.backend == "json_fallback":
-            records = self._load_fallback_records()
-            ids, texts, metas = [], [], []
-            for item in records:
-                ids.append(str(item.get("id") or item.get("document_id") or ""))
-                texts.append(str(item.get("text") or ""))
-                metas.append(dict(item.get("metadata") or {}))
-            if ids:
-                self._bm25.add_documents(ids, texts, metas)
-            return
         collection = self._active_collection()
         try:
             payload = collection.get(include=["documents", "metadatas"], limit=10000)
@@ -830,15 +727,6 @@ class KnowledgeBase:
             results.append(item)
         return results
 
-    # 降级存储使用的词项重叠评分，作为向量相似度的补充指标。
-    def _fallback_score(self, query: str, text: str) -> float:
-        query_tokens = set(keyword_tokens(query))
-        text_tokens = set(keyword_tokens(text))
-        if not query_tokens or not text_tokens:
-            return 0.0
-        overlap = len(query_tokens & text_tokens)
-        return overlap / max(len(query_tokens), 1)
-
     # 通过 LangChain Chroma 接口执行带分数的相似度检索。
     def _vector_matches_from_langchain(
         self,
@@ -912,29 +800,6 @@ class KnowledgeBase:
         ) as run:
             self._require_vector_backend()
             use_hybrid = bool(getattr(CONFIG, "hybrid_search_enabled", True))
-
-            if self.backend == "json_fallback":
-                query_vector = self.embeddings.embed_query(clean_query)
-                candidates: List[Dict[str, Any]] = []
-                for item in self._load_fallback_records():
-                    if not self._record_matches_metadata(item, metadata_filter):
-                        continue
-                    text = str(item.get("text") or "")
-                    similarity = self._vector_score(query_vector, list(item.get("embedding") or []))
-                    lexical_bonus = self._fallback_score(clean_query, text) * 0.2
-                    distance = max(0.0, 1.0 - similarity - lexical_bonus)
-                    candidates.append(
-                        {
-                            "id": str(item.get("document_id") or ""),
-                            "text": text,
-                            "metadata": dict(item.get("metadata") or {}),
-                            "score": float(distance),
-                        }
-                    )
-                candidates.sort(key=lambda item: (float(item.get("score") or 0.0), str(item.get("id") or "")))
-                result = {"query": clean_query, "matches": candidates[:limit]}
-                end_trace(run, {"match_count": len(result["matches"]), "query": clean_query})
-                return result
 
             dense_matches: List[Dict[str, Any]] = []
             if self.vectorstore is not None:
