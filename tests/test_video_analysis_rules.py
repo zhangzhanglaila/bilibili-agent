@@ -75,55 +75,61 @@ class VideoAnalysisRuleTests(unittest.TestCase):
         self.assertEqual(resolved["tname"], "田园美食")
         self.assertEqual(resolved["topic"], "赶海捡到大毛蛤")
 
-    def test_sea_harvest_seed_candidates_use_natural_followups(self) -> None:
+    def test_seed_candidates_are_derived_from_topic_keywords_not_hardcoded_templates(self) -> None:
         agent = TopicAgent(request_interval=0)
 
-        topics = [topic for _, topic in agent._build_seed_candidates("大庆赶海，随着潮水发现和拳头一样的大毛蛤，还正在张着大嘴")]
+        sea_topics = [topic for _, topic in agent._build_seed_candidates("大庆赶海，随着潮水发现和拳头一样的大毛蛤，还正在张着大嘴")]
+        appearance_topics = [topic for _, topic in agent._build_seed_candidates("颜值卡点展示")]
+        relationship_topics = [topic for _, topic in agent._build_seed_candidates("夫妻坦白局 私密话题 两性差异")]
+        piano_topics = [topic for _, topic in agent._build_seed_candidates("钢琴练习记录")]
 
-        self.assertEqual(
-            topics,
-            [
-                "跟着下一波潮水继续找大毛蛤的一次赶海记录",
-                "把这次赶海碰到的大毛蛤单独拍一条近景收获记录",
-                "同一片滩涂换个潮位再去一次，看看还能碰到哪些海货",
-            ],
-        )
+        for topics in (sea_topics, appearance_topics, relationship_topics, piano_topics):
+            self.assertEqual(len(topics), 3)
+            self.assertEqual(len(set(topics)), 3)
+            for topic in topics:
+                self.assertNotIn("建议", topic)
+                self.assertNotIn("结果先出", topic)
+                self.assertNotIn("连续更新", topic)
 
-    def test_appearance_seed_candidates_stay_in_lane(self) -> None:
+        # 同一套数据驱动逻辑：输出必须引用输入主题自己的核心词，而不是固定的赛道文案
+        self.assertTrue(all("赶海" in topic for topic in sea_topics))
+        self.assertTrue(all("颜值" in topic or "卡点" in topic for topic in appearance_topics))
+        self.assertTrue(all("夫妻" in topic or "坦白" in topic for topic in relationship_topics))
+        self.assertTrue(all("钢琴" in topic for topic in piano_topics))
+        # 不同主题得到不同方向，不再命中同一批写死模板
+        self.assertNotEqual(sea_topics, appearance_topics)
+        self.assertNotEqual(appearance_topics, relationship_topics)
+
+    def test_seed_candidates_prefer_real_high_performing_peer_titles(self) -> None:
+        from core.models import VideoMetrics
+
+        agent = TopicAgent(request_interval=0)
+        peers = [
+            VideoMetrics(bvid="BV1a", title="大庆赶海遇到退潮，潮水里捡到半桶大毛蛤", view=300000, like=20000, like_rate=0.066, completion_rate=0.6),
+            VideoMetrics(bvid="BV1b", title="完全无关的钢琴演奏", view=500000, like=30000, like_rate=0.06, completion_rate=0.6),
+        ]
+
+        candidates = agent._build_seed_candidates("大庆赶海，随着潮水发现和拳头一样的大毛蛤，还正在张着大嘴", peers)
+        topics = [topic for _, topic in candidates]
+
+        self.assertIn("大庆赶海遇到退潮，潮水里捡到半桶大毛蛤", topics)
+        self.assertNotIn("完全无关的钢琴演奏", topics)
+
+    def test_removed_lane_template_helpers(self) -> None:
         agent = TopicAgent(request_interval=0)
 
-        topics = [topic for _, topic in agent._build_seed_candidates("颜值卡点展示")]
-
-        self.assertEqual(
-            topics,
-            [
-                "近景颜值特写卡点",
-                "场景切换颜值卡点",
-                "前后反差变装卡点",
-            ],
-        )
-        for topic in topics:
-            self.assertNotIn("建议", topic)
-            self.assertNotIn("换成", topic)
-            self.assertNotIn("会更清楚", topic)
-
-    def test_relationship_seed_candidates_match_intimacy_lane(self) -> None:
-        agent = TopicAgent(request_interval=0)
-
-        topics = [topic for _, topic in agent._build_seed_candidates("夫妻坦白局 私密话题 两性差异")]
-
-        self.assertEqual(
-            topics,
-            [
-                "夫妻坦白局：那些平时不会主动聊、但每对伴侣迟早都会碰到的尴尬瞬间",
-                "同一个亲密话题，男生和女生的真实感受到底差在哪",
-                "关系里最消耗亲密感的，往往不是大矛盾，而是这些说不出口的小事",
-            ],
-        )
-        for topic in topics:
-            self.assertNotIn("结果先出", topic)
-            self.assertNotIn("连续更新", topic)
-            self.assertNotIn("具体片段", topic)
+        for name in (
+            "_is_sea_harvest_seed_topic",
+            "_is_appearance_seed_topic",
+            "_is_relationship_seed_topic",
+            "_is_life_seed_topic",
+            "_is_knowledge_seed_topic",
+            "_is_review_seed_topic",
+            "_is_fun_seed_topic",
+            "_build_sea_harvest_seed_candidates",
+            "_build_relationship_seed_candidates",
+        ):
+            self.assertFalse(hasattr(agent, name), f"hardcoded lane template helper should be removed: {name}")
 
     def test_normalize_analysis_topics_filters_mechanical_template_tail(self) -> None:
         result = normalize_analysis_topics(
