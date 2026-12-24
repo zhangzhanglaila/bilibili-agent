@@ -18,3 +18,17 @@ venv/
 
 # 测试临时目录
 tests/.tmp/
+
+# 运行期数据与大模型缓存（仅本地保留，不提交）
+data/model_cache/
+data/vector_db/
+data/traces/
+data/bilibili_agents.db
+models/
+docs/assets/showcase/
+
+# 二进制大文件
+*.safetensors
+*.bin
+*.mp4
+*.webm
